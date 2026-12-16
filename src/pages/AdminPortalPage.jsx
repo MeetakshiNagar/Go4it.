@@ -7,6 +7,7 @@ import {
   Lock,
   RefreshCw,
   ShieldAlert,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -120,6 +121,11 @@ export default function AdminPortalPage() {
   const [editForm, setEditForm] = useState(null);
   const [savingReview, setSavingReview] = useState(false);
 
+  // Two-step deletion confirmation dialog state
+  const [deleteDialog, setDeleteDialog] = useState(null); // { type: 'opportunity' | 'company', item }
+  const [deleteConfirmedStep, setDeleteConfirmedStep] = useState(false);
+  const [deletingItem, setDeletingItem] = useState(false);
+
   // Research record note drafts
   const [recordNoteDrafts, setRecordNoteDrafts] = useState({});
 
@@ -189,6 +195,41 @@ export default function AdminPortalPage() {
     loadAdminData();
   }, [user?.id, user?.role]);
 
+  const openOpportunityReview = (opp) => {
+    setReviewOppId(opp.id);
+    setEditForm(buildEditState(opp));
+    setError('');
+  };
+
+  const closeOpportunityReview = () => {
+    setReviewOppId(null);
+    setEditForm(null);
+  };
+
+  const openDeleteDialog = (type, item) => {
+    setDeleteDialog({ type, item });
+    setDeleteConfirmedStep(false);
+    setError('');
+  };
+
+  const closeDeleteDialog = () => {
+    if (deletingItem) return;
+    setDeleteDialog(null);
+    setDeleteConfirmedStep(false);
+  };
+
+  useEffect(() => {
+    if (!reviewOppId && !deleteDialog) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (deleteDialog) closeDeleteDialog();
+        else closeOpportunityReview();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [reviewOppId, deleteDialog, deletingItem]);
+
   if (!user || user.role !== 'ADMIN') {
     return (
       <div className="bg-white border border-[#DCEAE5] rounded-2xl p-8 max-w-xl mx-auto text-center space-y-4">
@@ -202,37 +243,15 @@ export default function AdminPortalPage() {
             : 'Sign in with an administrator account or use Admin Setup on the Sign In page if no administrator has been initialized yet.'}
         </p>
         <Link
-          to="/auth"
-          state={{ from: '/admin' }}
+          to={user ? '/dashboard' : '/auth'}
+          state={!user ? { from: '/admin' } : undefined}
           className="inline-block px-5 py-2.5 text-sm font-medium text-white bg-[#35B6A4] hover:bg-[#2A9C8C] rounded-lg"
         >
-          Go to Sign In / Admin Setup
+          {user ? 'Return to Dashboard' : 'Go to Sign In / Admin Setup'}
         </Link>
       </div>
     );
   }
-
-  const openOpportunityReview = (opp) => {
-    setReviewOppId(opp.id);
-    setEditForm(buildEditState(opp));
-    setError('');
-  };
-
-  const closeOpportunityReview = () => {
-    setReviewOppId(null);
-    setEditForm(null);
-  };
-
-  useEffect(() => {
-    if (!reviewOppId) return;
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        closeOpportunityReview();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [reviewOppId]);
 
   const handleCreateCompany = async (e) => {
     e.preventDefault();
@@ -274,16 +293,16 @@ export default function AdminPortalPage() {
           title: oppForm.title,
           opportunityType: oppForm.opportunityType,
           roleCategory: oppForm.roleCategory,
-          location: oppForm.location,
+          location: oppForm.location.trim() || null,
           country: oppForm.country,
           isIndia: oppForm.isIndia,
           isInternational: oppForm.isInternational,
           workMode: oppForm.workMode,
           status: oppForm.status,
-          description: oppForm.description,
+          description: oppForm.description.trim() || null,
           officialSourceUrl: oppForm.officialSourceUrl,
-          compensationText: oppForm.compensationText || null,
-          durationText: oppForm.durationText || null,
+          compensationText: oppForm.compensationText.trim() || null,
+          durationText: oppForm.durationText.trim() || null,
           applicationDeadline: oppForm.applicationDeadline || null,
           requiredSkillNames: parseCsvList(oppForm.requiredSkillNames),
           eligibility: {
@@ -329,14 +348,14 @@ export default function AdminPortalPage() {
         method: 'PUT',
         body: {
           title: editForm.title,
-          location: editForm.location,
+          location: editForm.location.trim() || null,
           country: editForm.country,
           workMode: editForm.workMode,
           officialSourceUrl: editForm.officialSourceUrl,
           compensationText: editForm.compensationText.trim() || null,
           durationText: editForm.durationText.trim() || null,
           applicationDeadline: editForm.applicationDeadline || null,
-          description: editForm.description,
+          description: editForm.description.trim() || null,
           status: nextStatus,
           requiredSkillNames: parseCsvList(editForm.requiredSkillNames),
           eligibility: {
@@ -382,11 +401,14 @@ export default function AdminPortalPage() {
     }
   };
 
-  const handleRunResearch = async (companyId, opportunityId = null, forceRefresh = false) => {
+  const handleRunResearch = async (companyId, opportunityId, forceRefresh = false) => {
+    if (!opportunityId) {
+      setError('Research auditing is only available for opportunities. Select an opportunity first.');
+      return;
+    }
     setError('');
     setFeedback('');
-    const key = opportunityId || companyId;
-    setRunningResearchKey(key);
+    setRunningResearchKey(opportunityId);
     try {
       const res = await apiRequest('/api/admin/research/run', {
         method: 'POST',
@@ -397,14 +419,40 @@ export default function AdminPortalPage() {
           ? 'Returned cached research audit record (use Re-run to force a fresh check).'
           : 'Completed Azure AI research audit. Review extracted findings, sources, and inconsistencies before publishing.'
       );
-      await loadAdminData(opportunityId || reviewOppId);
-      if (opportunityId) {
-        setReviewOppId(opportunityId);
-      }
+      await loadAdminData(opportunityId);
+      setReviewOppId(opportunityId);
     } catch (err) {
       setError(err.message);
     } finally {
       setRunningResearchKey('');
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteDialog || !deleteConfirmedStep) return;
+    setDeletingItem(true);
+    setError('');
+    setFeedback('');
+    try {
+      if (deleteDialog.type === 'opportunity') {
+        const targetId = deleteDialog.item.id;
+        const res = await apiRequest(`/api/admin/opportunities/${targetId}`, { method: 'DELETE' });
+        if (reviewOppId === targetId) {
+          closeOpportunityReview();
+        }
+        setFeedback(`Deleted opportunity "${res.deletedOpportunity?.title || deleteDialog.item.title}" and cleaned up linked records.`);
+      } else {
+        const targetId = deleteDialog.item.id;
+        const res = await apiRequest(`/api/admin/companies/${targetId}`, { method: 'DELETE' });
+        setFeedback(`Deleted company "${res.deletedCompany?.name || deleteDialog.item.name}".`);
+      }
+      setDeleteDialog(null);
+      setDeleteConfirmedStep(false);
+      await loadAdminData(reviewOppId === deleteDialog?.item?.id ? null : reviewOppId);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setDeletingItem(false);
     }
   };
 
@@ -614,8 +662,7 @@ export default function AdminPortalPage() {
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
-                      required
-                      placeholder="City / Location"
+                      placeholder="City / Location (optional)"
                       value={oppForm.location}
                       onChange={(e) => setOppForm({ ...oppForm, location: e.target.value })}
                       className="px-3 py-2 text-xs bg-[#F7FAF9] border border-[#DCEAE5] rounded-lg"
@@ -702,25 +749,34 @@ export default function AdminPortalPage() {
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="date"
-                      value={oppForm.applicationDeadline}
-                      onChange={(e) => setOppForm({ ...oppForm, applicationDeadline: e.target.value })}
-                      className="px-3 py-2 text-xs bg-[#F7FAF9] border border-[#DCEAE5] rounded-lg"
-                    />
-                    <input
-                      type="number"
-                      step="0.1"
-                      placeholder="Min CGPA (optional)"
-                      value={oppForm.minCgpa}
-                      onChange={(e) => setOppForm({ ...oppForm, minCgpa: e.target.value })}
-                      className="px-3 py-2 text-xs bg-[#F7FAF9] border border-[#DCEAE5] rounded-lg"
-                    />
+                    <div>
+                      <label className="block text-[11px] text-[#53645F] mb-1">
+                        Application Deadline (optional)
+                      </label>
+                      <input
+                        type="date"
+                        value={oppForm.applicationDeadline}
+                        onChange={(e) => setOppForm({ ...oppForm, applicationDeadline: e.target.value })}
+                        className="w-full px-3 py-2 text-xs bg-[#F7FAF9] border border-[#DCEAE5] rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[#53645F] mb-1">
+                        Min CGPA (optional)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        placeholder="Min CGPA (optional)"
+                        value={oppForm.minCgpa}
+                        onChange={(e) => setOppForm({ ...oppForm, minCgpa: e.target.value })}
+                        className="w-full px-3 py-2 text-xs bg-[#F7FAF9] border border-[#DCEAE5] rounded-lg"
+                      />
+                    </div>
                   </div>
                   <textarea
                     rows={3}
-                    required
-                    placeholder="Role overview & responsibilities..."
+                    placeholder="Opportunity summary & overview (optional)..."
                     value={oppForm.description}
                     onChange={(e) => setOppForm({ ...oppForm, description: e.target.value })}
                     className="w-full px-3 py-2 text-xs bg-[#F7FAF9] border border-[#DCEAE5] rounded-lg"
@@ -751,7 +807,9 @@ export default function AdminPortalPage() {
                           </div>
                           <div className="text-sm font-semibold text-[#1D2B27] truncate">{opp.title}</div>
                           <div className="text-xs text-[#53645F]">
-                            {formatOpportunityType(opp.opportunityType)} · {opp.location} · Status: {opp.status}
+                            {formatOpportunityType(opp.opportunityType)}
+                            {opp.location ? ` · ${opp.location}` : opp.country ? ` · ${opp.country}` : ''}
+                            {` · Status: ${opp.status}`}
                             {incCount > 0 ? ` · ${incCount} inconsistencies` : ''}
                             {missCount > 0 ? ` · ${missCount} unavailable fields` : ''}
                           </div>
@@ -782,6 +840,15 @@ export default function AdminPortalPage() {
                             <option value="PUBLISHED">Published</option>
                             <option value="ARCHIVED">Archived</option>
                           </select>
+                          <button
+                            type="button"
+                            onClick={() => openDeleteDialog('opportunity', opp)}
+                            aria-label={`Delete opportunity ${opp.title}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA] hover:bg-[#FEE4E2] rounded-lg cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
                         </div>
                       </div>
                     );
@@ -867,14 +934,12 @@ export default function AdminPortalPage() {
                     </div>
                     <button
                       type="button"
-                      disabled={runningResearchKey === company.id}
-                      onClick={() => handleRunResearch(company.id, null, true)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[#1B7A6D] bg-[#E8F7F3] rounded-lg shrink-0 cursor-pointer"
+                      onClick={() => openDeleteDialog('company', company)}
+                      aria-label={`Delete company ${company.name}`}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA] hover:bg-[#FEE4E2] rounded-lg shrink-0 cursor-pointer"
                     >
-                      <RefreshCw
-                        className={`w-3.5 h-3.5 ${runningResearchKey === company.id ? 'animate-spin' : ''}`}
-                      />
-                      <span>Run Audit</span>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
                     </button>
                   </div>
                 ))}
@@ -889,20 +954,25 @@ export default function AdminPortalPage() {
                   <div className="font-semibold text-[#1D2B27]">
                     Primary AI Research Provider: {data?.researchProviders?.activeProvider}
                   </div>
-                  {data?.companies?.[0] && (
+                  {data?.opportunities?.[0] && (
                     <button
                       type="button"
+                      disabled={runningResearchKey === data.opportunities[0].id}
                       onClick={() =>
                         handleRunResearch(
-                          data.companies[0].id,
-                          data.opportunities?.[0]?.id || null,
+                          data.opportunities[0].companyId,
+                          data.opportunities[0].id,
                           true
                         )
                       }
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#35B6A4] hover:bg-[#2A9C8C] rounded-lg cursor-pointer self-start"
                     >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Test Azure Research Audit</span>
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${
+                          runningResearchKey === data.opportunities[0].id ? 'animate-spin' : ''
+                        }`}
+                      />
+                      <span>Test Opportunity Research Audit</span>
                     </button>
                   )}
                 </div>
@@ -926,7 +996,7 @@ export default function AdminPortalPage() {
               <div className="bg-white border border-[#DCEAE5] rounded-xl divide-y divide-[#EDF4F1]">
                 {data?.researchRecords?.length === 0 ? (
                   <div className="p-6 text-sm text-[#53645F]">
-                    No research records created yet. Run an audit from Opportunities or Companies to inspect findings.
+                    No research records created yet. Run an audit from the Opportunities tab to inspect findings.
                   </div>
                 ) : (
                   data?.researchRecords?.map((rec) => {
@@ -1811,6 +1881,156 @@ export default function AdminPortalPage() {
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Explicit Two-Step Deletion Confirmation Modal */}
+      {deleteDialog && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1D2B27]/45 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-confirm-title"
+          onClick={closeDeleteDialog}
+        >
+          <div
+            className="w-full max-w-md bg-white border border-[#DCEAE5] rounded-2xl p-6 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-[#B42318] shrink-0" />
+                <h3
+                  id="delete-confirm-title"
+                  className="font-display text-lg font-bold text-[#1D2B27]"
+                >
+                  {deleteDialog.type === 'opportunity'
+                    ? 'Confirm Opportunity Deletion'
+                    : 'Confirm Company Deletion'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={closeDeleteDialog}
+                aria-label="Close deletion dialog"
+                className="p-1 text-[#53645F] hover:text-[#1D2B27] rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {deleteDialog.type === 'opportunity' ? (
+              <>
+                <div className="bg-[#F7FAF9] border border-[#DCEAE5] rounded-xl p-3.5 text-xs space-y-1">
+                  <div className="font-semibold text-[#1D2B27]">
+                    {deleteDialog.item.title}
+                  </div>
+                  <div className="text-[#53645F]">
+                    Company: {deleteDialog.item.company?.name || 'Unknown'} · Status: {deleteDialog.item.status}
+                  </div>
+                </div>
+
+                <p className="text-xs text-[#53645F] leading-relaxed">
+                  Deleting this opportunity permanently removes it along with any associated saved bookmarks, tracked student applications, deadline reminders, opportunity-specific notifications, research records, and user reports. Unrelated companies and opportunities are preserved.
+                </p>
+
+                <label className="flex items-start gap-2.5 p-3 bg-[#FEF3F2] border border-[#FECDCA] rounded-xl text-xs text-[#912018] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={deleteConfirmedStep}
+                    onChange={(e) => setDeleteConfirmedStep(e.target.checked)}
+                    className="mt-0.5 accent-[#B42318]"
+                  />
+                  <span>
+                    I confirm I want to permanently delete <strong>{deleteDialog.item.title}</strong> and its linked tracking/research records.
+                  </span>
+                </label>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={deletingItem}
+                    onClick={closeDeleteDialog}
+                    className="px-4 py-2 text-xs font-medium text-[#53645F] bg-[#F7FAF9] border border-[#DCEAE5] rounded-lg hover:text-[#1D2B27] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!deleteConfirmedStep || deletingItem}
+                    onClick={handleConfirmDelete}
+                    className="px-4 py-2 text-xs font-medium text-white bg-[#B42318] hover:bg-[#912018] disabled:opacity-45 disabled:cursor-not-allowed rounded-lg cursor-pointer"
+                  >
+                    {deletingItem ? 'Deleting...' : 'Permanently Delete'}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="bg-[#F7FAF9] border border-[#DCEAE5] rounded-xl p-3.5 text-xs space-y-1">
+                  <div className="font-semibold text-[#1D2B27]">{deleteDialog.item.name}</div>
+                  <div className="text-[#53645F]">
+                    {deleteDialog.item.industry} · {deleteDialog.item._count?.opportunities || 0} associated opportunities
+                  </div>
+                </div>
+
+                {(deleteDialog.item._count?.opportunities || 0) > 0 ? (
+                  <>
+                    <div className="bg-[#FEF3F2] border border-[#FECDCA] rounded-xl p-3.5 text-xs text-[#912018] leading-relaxed">
+                      <strong>Deletion blocked:</strong> {deleteDialog.item.name} currently has{' '}
+                      {deleteDialog.item._count?.opportunities} associated{' '}
+                      {deleteDialog.item._count?.opportunities === 1 ? 'opportunity' : 'opportunities'}.
+                      Associated opportunities are never silently deleted — please delete or reassign them in the Opportunities tab first.
+                    </div>
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={closeDeleteDialog}
+                        className="px-4 py-2 text-xs font-medium text-[#1D2B27] bg-[#E8F7F3] rounded-lg cursor-pointer"
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs text-[#53645F] leading-relaxed">
+                      This company has 0 associated opportunities. Deleting it permanently removes the company record and its company-level sources.
+                    </p>
+                    <label className="flex items-start gap-2.5 p-3 bg-[#FEF3F2] border border-[#FECDCA] rounded-xl text-xs text-[#912018] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={deleteConfirmedStep}
+                        onChange={(e) => setDeleteConfirmedStep(e.target.checked)}
+                        className="mt-0.5 accent-[#B42318]"
+                      />
+                      <span>
+                        I confirm I want to permanently delete <strong>{deleteDialog.item.name}</strong>.
+                      </span>
+                    </label>
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={deletingItem}
+                        onClick={closeDeleteDialog}
+                        className="px-4 py-2 text-xs font-medium text-[#53645F] bg-[#F7FAF9] border border-[#DCEAE5] rounded-lg hover:text-[#1D2B27] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!deleteConfirmedStep || deletingItem}
+                        onClick={handleConfirmDelete}
+                        className="px-4 py-2 text-xs font-medium text-white bg-[#B42318] hover:bg-[#912018] disabled:opacity-45 disabled:cursor-not-allowed rounded-lg cursor-pointer"
+                      >
+                        {deletingItem ? 'Deleting...' : 'Permanently Delete Company'}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}

@@ -68,7 +68,8 @@ export default function ComparisonPage() {
     },
     {
       label: 'Location & Region',
-      render: (o) => (o ? `${o.location}, ${o.country}` : '—'),
+      render: (o) =>
+        o ? [o.location, o.country].filter(Boolean).join(', ') || 'Not specified' : '—',
     },
     {
       label: 'Work Mode',

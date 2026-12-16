@@ -158,7 +158,8 @@ export function evaluateOpportunityAlignment(profile, opportunity) {
     const locMatch = prefLocations.some((pl) => oppLoc.includes(pl) || pl.includes('any') || pl.includes('global'));
     if (!locMatch) {
       preferenceStatus = 'PREFERENCE_DIFF';
-      prefNotes.push(`Location (${opportunity.location}, ${opportunity.country}) differs from your preferred regions.`);
+      const locLabel = [opportunity.location, opportunity.country].filter(Boolean).join(', ');
+      prefNotes.push(`Location (${locLabel || 'Not specified'}) differs from your preferred regions.`);
     }
   }
   const preferenceNote =

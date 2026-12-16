@@ -103,12 +103,12 @@ model Opportunity {
   slug                  String    @unique
   opportunityType       String // "INTERNSHIP" | "FULL_TIME"
   roleCategory          String
-  location              String
+  location              String?
   country               String
   isIndia               Boolean   @default(false)
   isInternational       Boolean   @default(false)
   workMode              String // "ONSITE" | "HYBRID" | "REMOTE"
-  description           String
+  description           String?
   officialSourceUrl     String
   compensationText      String?
   durationText          String?

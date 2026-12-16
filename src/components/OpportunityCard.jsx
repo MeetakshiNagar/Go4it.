@@ -61,8 +61,12 @@ export default function OpportunityCard({
 
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#53645F]">
           <span>{formatOpportunityType(opportunity.opportunityType)}</span>
-          <span aria-hidden="true">·</span>
-          <span>{opportunity.location}</span>
+          {(opportunity.location || opportunity.country) && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{opportunity.location || opportunity.country}</span>
+            </>
+          )}
           <span aria-hidden="true">·</span>
           <span>{formatWorkMode(opportunity.workMode)}</span>
           {opportunity.isSampleData && (
@@ -73,9 +77,11 @@ export default function OpportunityCard({
           )}
         </div>
 
-        <p className="text-sm text-[#53645F] line-clamp-2 leading-relaxed">
-          {opportunity.description}
-        </p>
+        {opportunity.description && (
+          <p className="text-sm text-[#53645F] line-clamp-2 leading-relaxed">
+            {opportunity.description}
+          </p>
+        )}
 
         {eligibilitySummaryParts.length > 0 && (
           <div className="text-xs text-[#53645F] pt-1">

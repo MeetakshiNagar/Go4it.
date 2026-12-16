@@ -25,6 +25,17 @@ function HomeRoute() {
   return <LandingPage />;
 }
 
+function AdminRoute({ children }) {
+  const { user, authLoading } = useAuth();
+  if (authLoading) {
+    return <div className="h-64 bg-white border border-[#DCEAE5] rounded-2xl animate-pulse" />;
+  }
+  if (!user || user.role !== 'ADMIN') {
+    return <Navigate to={user ? '/dashboard' : '/'} replace />;
+  }
+  return children;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -41,7 +52,14 @@ export default function App() {
             <Route path="/compare" element={<ComparisonPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/profile" element={<ProfileSettingsPage />} />
-            <Route path="/admin" element={<AdminPortalPage />} />
+            <Route
+              path="/admin"
+              element={
+                <AdminRoute>
+                  <AdminPortalPage />
+                </AdminRoute>
+              }
+            />
             <Route path="/auth" element={<AuthPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

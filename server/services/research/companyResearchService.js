@@ -252,26 +252,44 @@ export function detectOpportunityInconsistencies(opportunity, aiPayload) {
  * 8. Store ResearchRecord as PENDING (for pre-publication review) or PUBLISHED if fully corroborated
  */
 export async function runCompanyResearchWorkflow({ companyId, opportunityId = null, forceRefresh = false }) {
+  if (!opportunityId) {
+    const err = new Error('Research auditing is available exclusively for opportunities. Select an opportunity to run an audit.');
+    err.statusCode = 400;
+    err.code = 'OPPORTUNITY_REQUIRED';
+    throw err;
+  }
+
   const company = await prisma.company.findUnique({
     where: { id: companyId },
     include: { researchSources: true },
   });
 
   if (!company) {
-    throw new Error('Company not found.');
+    const err = new Error('Company not found.');
+    err.statusCode = 404;
+    throw err;
   }
 
-  let opportunity = null;
-  if (opportunityId) {
-    opportunity = await prisma.opportunity.findUnique({
-      where: { id: opportunityId },
-      include: {
-        eligibility: true,
-        skills: { include: { skill: true } },
-        researchSources: true,
-        analytics: true,
-      },
-    });
+  const opportunity = await prisma.opportunity.findUnique({
+    where: { id: opportunityId },
+    include: {
+      eligibility: true,
+      skills: { include: { skill: true } },
+      researchSources: true,
+      analytics: true,
+    },
+  });
+
+  if (!opportunity) {
+    const err = new Error('Opportunity not found.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (opportunity.companyId !== company.id) {
+    const err = new Error('Opportunity does not belong to the specified company.');
+    err.statusCode = 400;
+    throw err;
   }
 
   const provider = getActiveResearchProvider();

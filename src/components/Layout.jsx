@@ -133,25 +133,27 @@ export default function Layout({ children }) {
             </div>
           ))}
 
-          <div>
-            <div className="px-2 mb-2 text-xs font-medium text-[#53645F]">
-              Governance
+          {user?.role === 'ADMIN' && (
+            <div>
+              <div className="px-2 mb-2 text-xs font-medium text-[#53645F]">
+                Governance
+              </div>
+              <NavLink
+                to="/admin"
+                onClick={() => setMobileOpen(false)}
+                className={({ isActive }) =>
+                  `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                    isActive
+                      ? 'bg-[#E8F7F3] text-[#1B7A6D]'
+                      : 'text-[#53645F] hover:bg-[#F1F8F6] hover:text-[#1D2B27]'
+                  }`
+                }
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>Admin Portal</span>
+              </NavLink>
             </div>
-            <NavLink
-              to="/admin"
-              onClick={() => setMobileOpen(false)}
-              className={({ isActive }) =>
-                `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
-                  isActive
-                    ? 'bg-[#E8F7F3] text-[#1B7A6D]'
-                    : 'text-[#53645F] hover:bg-[#F1F8F6] hover:text-[#1D2B27]'
-                }`
-              }
-            >
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span>Admin Portal</span>
-            </NavLink>
-          </div>
+          )}
         </nav>
       </div>
 

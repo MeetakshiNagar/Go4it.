@@ -238,8 +238,12 @@ export default function OpportunityDetailPage() {
             </h2>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-[#53645F]">
               <span>{formatOpportunityType(opportunity.opportunityType)}</span>
-              <span aria-hidden="true">·</span>
-              <span>{opportunity.location}, {opportunity.country}</span>
+              {(opportunity.location || opportunity.country) && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{[opportunity.location, opportunity.country].filter(Boolean).join(', ')}</span>
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <span>{formatWorkMode(opportunity.workMode)}</span>
               {opportunity.isSampleData && (
@@ -314,20 +318,30 @@ export default function OpportunityDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left 2 columns: Role Overview, Eligibility, Stages, Aggregate Analytics */}
         <div className="lg:col-span-2 space-y-6">
-          <section className="bg-white border border-[#DCEAE5] rounded-xl p-6 space-y-3">
-            <h3 className="font-display text-lg font-semibold text-[#1D2B27]">
-              Role Overview
-            </h3>
-            <p className="text-sm text-[#53645F] leading-relaxed whitespace-pre-line">
-              {opportunity.description}
-            </p>
-            {opportunity.company?.description && (
-              <p className="text-xs text-[#53645F] pt-2 border-t border-[#EDF4F1]">
-                <strong className="text-[#1D2B27]">About {opportunity.company.name}: </strong>
-                {opportunity.company.description}
-              </p>
-            )}
-          </section>
+          {(opportunity.description || opportunity.company?.description) && (
+            <section className="bg-white border border-[#DCEAE5] rounded-xl p-6 space-y-3">
+              <h3 className="font-display text-lg font-semibold text-[#1D2B27]">
+                {opportunity.description ? 'Role Overview' : `About ${opportunity.company?.name}`}
+              </h3>
+              {opportunity.description && (
+                <p className="text-sm text-[#53645F] leading-relaxed whitespace-pre-line">
+                  {opportunity.description}
+                </p>
+              )}
+              {opportunity.company?.description && (
+                <p
+                  className={`text-xs text-[#53645F] ${
+                    opportunity.description ? 'pt-2 border-t border-[#EDF4F1]' : 'text-sm leading-relaxed'
+                  }`}
+                >
+                  {opportunity.description && (
+                    <strong className="text-[#1D2B27]">About {opportunity.company.name}: </strong>
+                  )}
+                  {opportunity.company.description}
+                </p>
+              )}
+            </section>
+          )}
 
           <section className="bg-white border border-[#DCEAE5] rounded-xl p-6 space-y-4">
             <h3 className="font-display text-lg font-semibold text-[#1D2B27]">

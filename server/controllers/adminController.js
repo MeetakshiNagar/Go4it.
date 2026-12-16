@@ -21,6 +21,21 @@ function slugify(str) {
     .slice(0, 70);
 }
 
+function normalizeOptionalText(val) {
+  if (val === null || val === undefined) return null;
+  const trimmed = String(val).trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function parseOptionalDate(val) {
+  if (val === null || val === undefined) return { valid: true, date: null };
+  const trimmed = String(val).trim();
+  if (!trimmed) return { valid: true, date: null };
+  const d = new Date(trimmed);
+  if (Number.isNaN(d.getTime())) return { valid: false, date: null };
+  return { valid: true, date: d };
+}
+
 const adminOppInclude = {
   company: true,
   eligibility: true,
@@ -146,15 +161,15 @@ export async function createOpportunity(req, res) {
       title: z.string().trim().min(3).max(160),
       opportunityType: z.enum(['INTERNSHIP', 'FULL_TIME']),
       roleCategory: z.string().trim().min(2).max(100),
-      location: z.string().trim().min(2).max(120),
+      location: z.string().trim().max(120).nullable().optional(),
       country: z.string().trim().min(2).max(80),
       isIndia: z.boolean().default(false),
       isInternational: z.boolean().default(true),
       workMode: z.enum(['ONSITE', 'HYBRID', 'REMOTE']),
-      description: z.string().trim().min(15).max(4000),
+      description: z.string().trim().max(4000).nullable().optional(),
       officialSourceUrl: httpUrlSchema,
-      compensationText: z.string().max(200).nullable().optional(),
-      durationText: z.string().max(150).nullable().optional(),
+      compensationText: z.string().trim().max(200).nullable().optional(),
+      durationText: z.string().trim().max(150).nullable().optional(),
       applicationDeadline: z.string().nullable().optional(),
       recruitmentStages: z.array(z.string().max(200)).optional().default([]),
       status: z.enum(['PUBLISHED', 'DRAFT', 'ARCHIVED']).optional().default('DRAFT'),
@@ -180,6 +195,16 @@ export async function createOpportunity(req, res) {
     }
 
     const d = parsed.data;
+    const deadlineParsed = parseOptionalDate(d.applicationDeadline);
+    if (!deadlineParsed.valid) {
+      return res.status(400).json({ error: 'Invalid application deadline date.' });
+    }
+
+    const cleanLocation = normalizeOptionalText(d.location);
+    const cleanDescription = normalizeOptionalText(d.description);
+    const cleanCompensation = normalizeOptionalText(d.compensationText);
+    const cleanDuration = normalizeOptionalText(d.durationText);
+
     const slug = `${slugify(d.title)}-${Date.now().toString(36).slice(-4)}`;
 
     const created = await prisma.opportunity.create({
@@ -189,16 +214,16 @@ export async function createOpportunity(req, res) {
         slug,
         opportunityType: d.opportunityType,
         roleCategory: d.roleCategory,
-        location: d.location,
+        location: cleanLocation,
         country: d.country,
         isIndia: d.isIndia,
         isInternational: d.isInternational,
         workMode: d.workMode,
-        description: d.description,
+        description: cleanDescription,
         officialSourceUrl: d.officialSourceUrl,
-        compensationText: d.compensationText || null,
-        durationText: d.durationText || null,
-        applicationDeadline: d.applicationDeadline ? new Date(d.applicationDeadline) : null,
+        compensationText: cleanCompensation,
+        durationText: cleanDuration,
+        applicationDeadline: deadlineParsed.date,
         recruitmentStagesJson: JSON.stringify(d.recruitmentStages || []),
         status: d.status,
         isSampleData: d.isSampleData,
@@ -211,7 +236,7 @@ export async function createOpportunity(req, res) {
                 allowedGraduationYearsJson: JSON.stringify(d.eligibility.allowedGraduationYears || []),
                 minCgpa: d.eligibility.minCgpa ?? null,
                 cgpaScale: d.eligibility.minCgpa ? d.eligibility.cgpaScale || '10.0' : null,
-                additionalNotes: d.eligibility.additionalNotes || null,
+                additionalNotes: normalizeOptionalText(d.eligibility.additionalNotes),
               },
             }
           : undefined,
@@ -249,12 +274,13 @@ export async function createOpportunity(req, res) {
     if (created.status === 'PUBLISHED') {
       const users = await prisma.user.findMany({ select: { id: true } });
       if (users.length > 0) {
+        const placeLabel = created.location || created.country;
         await prisma.notification.createMany({
           data: users.map((u) => ({
             userId: u.id,
             type: 'NEW_OPPORTUNITY',
             title: 'New Opportunity Added',
-            message: `${created.title} (${created.location}) is now open for discovery.`,
+            message: `${created.title}${placeLabel ? ` (${placeLabel})` : ''} is now open for discovery.`,
             linkUrl: `/opportunities/${created.slug}`,
           })),
         });
@@ -278,14 +304,14 @@ export async function updateOpportunity(req, res) {
     const schema = z.object({
       title: z.string().trim().min(3).max(160).optional(),
       status: z.enum(['PUBLISHED', 'DRAFT', 'ARCHIVED']).optional(),
-      location: z.string().trim().min(2).max(120).optional(),
+      location: z.string().trim().max(120).nullable().optional(),
       country: z.string().trim().min(2).max(80).optional(),
       workMode: z.enum(['ONSITE', 'HYBRID', 'REMOTE']).optional(),
-      compensationText: z.string().max(200).nullable().optional(),
-      durationText: z.string().max(150).nullable().optional(),
+      compensationText: z.string().trim().max(200).nullable().optional(),
+      durationText: z.string().trim().max(150).nullable().optional(),
       applicationDeadline: z.string().nullable().optional(),
       officialSourceUrl: httpUrlSchema.optional(),
-      description: z.string().trim().min(10).max(4000).optional(),
+      description: z.string().trim().max(4000).nullable().optional(),
       eligibility: z
         .object({
           allowedAcademicYears: z.array(z.string()).optional(),
@@ -320,21 +346,29 @@ export async function updateOpportunity(req, res) {
     const data = {};
     if (parsed.data.title !== undefined) data.title = parsed.data.title;
     if (parsed.data.status !== undefined) data.status = parsed.data.status;
-    if (parsed.data.location !== undefined) data.location = parsed.data.location;
+    if (parsed.data.location !== undefined) data.location = normalizeOptionalText(parsed.data.location);
     if (parsed.data.country !== undefined) {
       data.country = parsed.data.country;
       data.isIndia = parsed.data.country.toLowerCase() === 'india';
       data.isInternational = parsed.data.country.toLowerCase() !== 'india';
     }
     if (parsed.data.workMode !== undefined) data.workMode = parsed.data.workMode;
-    if (parsed.data.compensationText !== undefined) data.compensationText = parsed.data.compensationText;
-    if (parsed.data.durationText !== undefined) data.durationText = parsed.data.durationText;
+    if (parsed.data.compensationText !== undefined) {
+      data.compensationText = normalizeOptionalText(parsed.data.compensationText);
+    }
+    if (parsed.data.durationText !== undefined) {
+      data.durationText = normalizeOptionalText(parsed.data.durationText);
+    }
     if (parsed.data.officialSourceUrl !== undefined) data.officialSourceUrl = parsed.data.officialSourceUrl;
-    if (parsed.data.description !== undefined) data.description = parsed.data.description;
+    if (parsed.data.description !== undefined) {
+      data.description = normalizeOptionalText(parsed.data.description);
+    }
     if (parsed.data.applicationDeadline !== undefined) {
-      data.applicationDeadline = parsed.data.applicationDeadline
-        ? new Date(parsed.data.applicationDeadline)
-        : null;
+      const deadlineParsed = parseOptionalDate(parsed.data.applicationDeadline);
+      if (!deadlineParsed.valid) {
+        return res.status(400).json({ error: 'Invalid application deadline date.' });
+      }
+      data.applicationDeadline = deadlineParsed.date;
     }
 
     await prisma.opportunity.update({
@@ -461,12 +495,13 @@ export async function updateOpportunity(req, res) {
     if (existing.status !== 'PUBLISHED' && refreshed.status === 'PUBLISHED') {
       const users = await prisma.user.findMany({ select: { id: true } });
       if (users.length > 0) {
+        const placeLabel = refreshed.location || refreshed.country;
         await prisma.notification.createMany({
           data: users.map((u) => ({
             userId: u.id,
             type: 'NEW_OPPORTUNITY',
             title: 'New Opportunity Added',
-            message: `${refreshed.title} (${refreshed.location}) is now open for discovery.`,
+            message: `${refreshed.title}${placeLabel ? ` (${placeLabel})` : ''} is now open for discovery.`,
             linkUrl: `/opportunities/${refreshed.slug}`,
           })),
         });
@@ -520,19 +555,32 @@ export async function createResearchSource(req, res) {
 export async function triggerResearchRun(req, res) {
   try {
     const schema = z.object({
-      companyId: z.string().min(1),
-      opportunityId: z.string().nullable().optional(),
+      companyId: z.string().min(1).optional(),
+      opportunityId: z.string().min(1, 'Research auditing is only available for opportunities. Select an opportunity first.'),
       forceRefresh: z.boolean().optional().default(false),
     });
 
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Valid companyId is required.' });
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Valid opportunityId is required for research auditing.',
+      });
+    }
+
+    const opp = await prisma.opportunity.findUnique({
+      where: { id: parsed.data.opportunityId },
+      select: { id: true, companyId: true },
+    });
+    if (!opp) {
+      return res.status(404).json({ error: 'Opportunity not found.' });
+    }
+    if (parsed.data.companyId && parsed.data.companyId !== opp.companyId) {
+      return res.status(400).json({ error: 'Opportunity does not belong to the specified company.' });
     }
 
     const result = await runCompanyResearchWorkflow({
-      companyId: parsed.data.companyId,
-      opportunityId: parsed.data.opportunityId || null,
+      companyId: opp.companyId,
+      opportunityId: opp.id,
       forceRefresh: parsed.data.forceRefresh,
     });
 
@@ -548,6 +596,134 @@ export async function triggerResearchRun(req, res) {
       code: err.code || 'RESEARCH_ERROR',
       details: err.details || null,
     });
+  }
+}
+
+export async function deleteOpportunity(req, res) {
+  try {
+    const oppId = req.params.id;
+    const outcome = await prisma.$transaction(async (tx) => {
+      const opp = await tx.opportunity.findUnique({
+        where: { id: oppId },
+        include: { company: { select: { id: true, name: true } } },
+      });
+
+      if (!opp) {
+        return { notFound: true };
+      }
+
+      // Clean up opportunity-specific dependent records & notifications cleanly so no broken links or orphans remain
+      const [
+        deletedSaved,
+        deletedApps,
+        deletedReminders,
+        deletedResearchRecords,
+        deletedResearchSources,
+        deletedReports,
+        deletedNotifications,
+      ] = await Promise.all([
+        tx.savedOpportunity.deleteMany({ where: { opportunityId: oppId } }),
+        tx.application.deleteMany({ where: { opportunityId: oppId } }),
+        tx.applicationReminder.deleteMany({ where: { opportunityId: oppId } }),
+        tx.researchRecord.deleteMany({ where: { opportunityId: oppId } }),
+        tx.researchSource.deleteMany({ where: { opportunityId: oppId } }),
+        tx.userReport.deleteMany({ where: { opportunityId: oppId } }),
+        tx.notification.deleteMany({ where: { linkUrl: `/opportunities/${opp.slug}` } }),
+      ]);
+
+      await tx.opportunityEligibility.deleteMany({ where: { opportunityId: oppId } });
+      await tx.opportunitySkill.deleteMany({ where: { opportunityId: oppId } });
+      await tx.aggregateSelectionAnalytics.deleteMany({ where: { opportunityId: oppId } });
+      await tx.opportunity.delete({ where: { id: oppId } });
+
+      return {
+        notFound: false,
+        deletedOpportunity: {
+          id: opp.id,
+          title: opp.title,
+          companyId: opp.companyId,
+          companyName: opp.company?.name || '',
+        },
+        cleanupCounts: {
+          savedOpportunities: deletedSaved.count,
+          applications: deletedApps.count,
+          reminders: deletedReminders.count,
+          researchRecords: deletedResearchRecords.count,
+          researchSources: deletedResearchSources.count,
+          userReports: deletedReports.count,
+          notifications: deletedNotifications.count,
+        },
+      };
+    });
+
+    if (outcome.notFound) {
+      return res.status(404).json({ error: 'Opportunity not found.' });
+    }
+
+    return res.json({
+      ok: true,
+      deletedOpportunity: outcome.deletedOpportunity,
+      cleanupCounts: outcome.cleanupCounts,
+    });
+  } catch (err) {
+    console.error('Delete opportunity error:', err);
+    return res.status(500).json({ error: 'Failed to delete opportunity safely.' });
+  }
+}
+
+export async function deleteCompany(req, res) {
+  try {
+    const companyId = req.params.id;
+    const outcome = await prisma.$transaction(async (tx) => {
+      const company = await tx.company.findUnique({
+        where: { id: companyId },
+        select: { id: true, name: true },
+      });
+
+      if (!company) {
+        return { status: 404, error: 'Company not found.' };
+      }
+
+      const associatedCount = await tx.opportunity.count({
+        where: { companyId },
+      });
+
+      if (associatedCount > 0) {
+        return {
+          status: 409,
+          error: `Cannot delete "${company.name}" because ${associatedCount} associated opportunit${associatedCount === 1 ? 'y' : 'ies'} still exist. Delete or reassign associated opportunities first.`,
+          associatedOpportunitiesCount: associatedCount,
+        };
+      }
+
+      await Promise.all([
+        tx.researchRecord.deleteMany({ where: { companyId } }),
+        tx.researchSource.deleteMany({ where: { companyId } }),
+        tx.userReport.deleteMany({ where: { companyId } }),
+      ]);
+
+      await tx.company.delete({ where: { id: companyId } });
+
+      return {
+        status: 200,
+        deletedCompany: company,
+      };
+    });
+
+    if (outcome.status !== 200) {
+      return res.status(outcome.status).json({
+        error: outcome.error,
+        associatedOpportunitiesCount: outcome.associatedOpportunitiesCount,
+      });
+    }
+
+    return res.json({
+      ok: true,
+      deletedCompany: outcome.deletedCompany,
+    });
+  } catch (err) {
+    console.error('Delete company error:', err);
+    return res.status(500).json({ error: 'Failed to delete company safely.' });
   }
 }
 

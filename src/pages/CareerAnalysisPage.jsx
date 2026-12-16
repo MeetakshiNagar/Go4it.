@@ -680,7 +680,13 @@ export default function CareerAnalysisPage() {
                         {opportunity.title}
                       </Link>
                       <div className="mt-1 text-xs text-[#53645F]">
-                        {formatOpportunityType(opportunity.opportunityType)} · {opportunity.location} · {formatWorkMode(opportunity.workMode)}
+                        {[
+                          formatOpportunityType(opportunity.opportunityType),
+                          opportunity.location || opportunity.country,
+                          formatWorkMode(opportunity.workMode),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </div>
                     </div>
 

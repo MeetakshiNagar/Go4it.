@@ -229,7 +229,7 @@ export default function AnalyticsPage() {
                       {opp.title}
                     </Link>
                     <div className="text-[#53645F] truncate">
-                      {opp.companyName} · {opp.location}
+                      {[opp.companyName, opp.location].filter(Boolean).join(' · ')}
                     </div>
                   </div>
                   <span className="text-[#53645F] shrink-0">Data unavailable</span>
