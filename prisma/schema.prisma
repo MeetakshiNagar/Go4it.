@@ -1,0 +1,283 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("STUDENT") // "STUDENT" | "ADMIN"
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  profile            UserProfile?
+  savedOpportunities SavedOpportunity[]
+  applications       Application[]
+  notifications      Notification[]
+  reports            UserReport[]
+  reviewedResearch   ResearchRecord[]   @relation("ReviewedByAdmin")
+}
+
+model UserProfile {
+  id                 String   @id @default(cuid())
+  userId             String   @unique
+  academicYear       String   @default("")
+  degree             String   @default("")
+  branch             String   @default("")
+  college            String   @default("")
+  graduationYear     Int?
+  cgpa               Float?
+  gradingScale       String   @default("10.0") // "10.0" | "4.0" | "percentage"
+  experienceSummary  String   @default("")
+  internshipsCount   Int      @default(0)
+  projectsSummary    String   @default("")
+  achievements       String   @default("")
+  codeforcesHandle   String   @default("")
+  codeforcesRating   Int?
+  leetcodeHandle     String   @default("")
+  leetcodeSolved     Int?
+  preferredRoles     String   @default("[]") // JSON string array
+  preferredLocations String   @default("[]") // JSON string array
+  preferredWorkModes String   @default("[]") // JSON string array
+  careerGoals        String   @default("")
+  resumeFileName     String?
+  resumeStoragePath  String?
+  resumeUpdatedAt    DateTime?
+  updatedAt          DateTime @updatedAt
+
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skills UserSkill[]
+}
+
+model Skill {
+  id       String @id @default(cuid())
+  name     String @unique
+  category String @default("General")
+
+  userSkills        UserSkill[]
+  opportunitySkills OpportunitySkill[]
+}
+
+model UserSkill {
+  id            String @id @default(cuid())
+  userProfileId String
+  skillId       String
+  proficiency   String @default("INTERMEDIATE") // "BEGINNER" | "INTERMEDIATE" | "ADVANCED"
+
+  userProfile UserProfile @relation(fields: [userProfileId], references: [id], onDelete: Cascade)
+  skill       Skill       @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([userProfileId, skillId])
+}
+
+model Company {
+  id             String   @id @default(cuid())
+  name           String   @unique
+  slug           String   @unique
+  industry       String
+  headquarters   String
+  websiteUrl     String
+  careersPageUrl String
+  description    String
+  isSampleData   Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  opportunities   Opportunity[]
+  researchSources ResearchSource[]
+  researchRecords ResearchRecord[]
+  userReports     UserReport[]
+}
+
+model Opportunity {
+  id                    String    @id @default(cuid())
+  companyId             String
+  title                 String
+  slug                  String    @unique
+  opportunityType       String // "INTERNSHIP" | "FULL_TIME"
+  roleCategory          String
+  location              String
+  country               String
+  isIndia               Boolean   @default(false)
+  isInternational       Boolean   @default(false)
+  workMode              String // "ONSITE" | "HYBRID" | "REMOTE"
+  description           String
+  officialSourceUrl     String
+  compensationText      String?
+  durationText          String?
+  applicationDeadline   DateTime?
+  recruitmentStagesJson String    @default("[]")
+  status                String    @default("PUBLISHED") // "PUBLISHED" | "DRAFT" | "ARCHIVED"
+  isSampleData          Boolean   @default(true)
+  postedAt              DateTime  @default(now())
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  company            Company                     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  eligibility        OpportunityEligibility?
+  skills             OpportunitySkill[]
+  researchSources    ResearchSource[]
+  researchRecords    ResearchRecord[]
+  analytics          AggregateSelectionAnalytics[]
+  savedOpportunities SavedOpportunity[]
+  applications       Application[]
+  userReports        UserReport[]
+
+  @@index([opportunityType, workMode, status])
+  @@index([applicationDeadline])
+}
+
+model OpportunityEligibility {
+  id                         String  @id @default(cuid())
+  opportunityId              String  @unique
+  allowedAcademicYearsJson   String  @default("[]")
+  allowedDegreesJson         String  @default("[]")
+  allowedBranchesJson        String  @default("[]")
+  allowedGraduationYearsJson String  @default("[]")
+  minCgpa                    Float?
+  cgpaScale                  String?
+  additionalNotes            String?
+
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+}
+
+model OpportunitySkill {
+  id               String @id @default(cuid())
+  opportunityId    String
+  skillId          String
+  requirementLevel String @default("REQUIRED") // "REQUIRED" | "PREFERRED"
+
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  skill       Skill       @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([opportunityId, skillId])
+}
+
+model ResearchSource {
+  id              String   @id @default(cuid())
+  companyId       String
+  opportunityId   String?
+  title           String
+  sourceUrl       String
+  sourceType      String // "OFFICIAL_CAREERS" | "PUBLIC_REPORT" | "UNIVERSITY_PLACEMENT" | "ENGINEERING_BLOG"
+  reportingPeriod String?
+  retrievedAt     DateTime @default(now())
+  excerpt         String?
+  status          String   @default("ACTIVE") // "ACTIVE" | "NEEDS_REVIEW" | "ARCHIVED"
+  isSampleData    Boolean  @default(true)
+
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  opportunity Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+}
+
+model ResearchRecord {
+  id                   String    @id @default(cuid())
+  companyId            String
+  opportunityId        String?
+  providerName         String    @default("noop")
+  querySummary         String
+  cacheKey             String    @unique
+  status               String    @default("CACHED") // "CACHED" | "PUBLISHED" | "NEEDS_CORRECTION" | "PENDING"
+  extractedPayloadJson String    @default("{}")
+  sourceUrlsJson       String    @default("[]")
+  missingFieldsJson    String    @default("[]")
+  retrievedAt          DateTime  @default(now())
+  publishedAt          DateTime?
+  reviewedByUserId     String?
+  adminNotes           String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  company         Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  opportunity     Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  reviewedByAdmin User?        @relation("ReviewedByAdmin", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+}
+
+model AggregateSelectionAnalytics {
+  id                          String   @id @default(cuid())
+  opportunityId               String
+  reportingPeriod             String
+  sampleSize                  Int?
+  sourceCoverageNote          String
+  dataLimitationsNote         String
+  isSampleData                Boolean  @default(true)
+  academicYearBreakdownJson   String   @default("[]")
+  degreeBranchBreakdownJson   String   @default("[]")
+  collegeBreakdownJson        String   @default("[]")
+  graduationYearBreakdownJson String   @default("[]")
+  cgpaDistributionJson        String?
+  topSkillsBreakdownJson      String   @default("[]")
+  cpRatingsSummaryJson        String?
+  experienceBreakdownJson     String   @default("[]")
+  historicalTrendJson         String   @default("[]")
+  updatedAt                   DateTime @updatedAt
+
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+}
+
+model SavedOpportunity {
+  id            String   @id @default(cuid())
+  userId        String
+  opportunityId String
+  createdAt     DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, opportunityId])
+}
+
+model Application {
+  id            String    @id @default(cuid())
+  userId        String
+  opportunityId String
+  status        String    @default("PLANNED") // "PLANNED" | "APPLIED" | "ONLINE_ASSESSMENT" | "INTERVIEWING" | "OFFERED" | "REJECTED" | "WITHDRAWN"
+  appliedDate   DateTime?
+  nextStepDate  DateTime?
+  notes         String    @default("")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, opportunityId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String // "APPLICATION_STATUS" | "DEADLINE_REMINDER" | "NEW_OPPORTUNITY" | "SYSTEM"
+  title     String
+  message   String
+  linkUrl   String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+}
+
+model UserReport {
+  id                  String   @id @default(cuid())
+  userId              String?
+  companyId           String?
+  opportunityId       String?
+  reportType          String // "INACCURACY" | "BROKEN_LINK" | "DUPLICATE" | "DEADLINE_UPDATE"
+  description         String
+  status              String   @default("OPEN") // "OPEN" | "IN_REVIEW" | "RESOLVED" | "DISMISSED"
+  adminResolutionNote String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  company     Company?     @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  opportunity Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+}

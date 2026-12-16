@@ -1,0 +1,8 @@
+{
+  "name": "Go4it — Glimpse. Grasp. Grow.",
+  "description": "A global career opportunity discovery and selection intelligence platform for university students and recent graduates.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

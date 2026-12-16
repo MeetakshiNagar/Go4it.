@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-brand: #35B6A4;
+  --color-brand-hover: #2A9C8C;
+  --color-brand-text: #1B7A6D;
+  --color-aqua: #A9E5DA;
+  --color-canvas: #F7FAF9;
+  --color-mint: #E8F7F3;
+  --color-slate-muted: #53645F;
+  --color-ink: #1D2B27;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #F7FAF9;
+    color: #53645F;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    color: #1D2B27;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
