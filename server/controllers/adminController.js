@@ -5,6 +5,7 @@ import {
   getProviderRegistryStatus,
   runCompanyResearchWorkflow,
 } from '../services/research/companyResearchService.js';
+import { syncRemindersWhenDeadlineChanges } from '../services/reminderService.js';
 import { serializeOpportunity, serializeResearchRecord } from '../services/serializers.js';
 
 const httpUrlSchema = z
@@ -299,6 +300,7 @@ export async function updateOpportunity(req, res) {
       requiredSkillNames: z.array(z.string()).optional(),
       correctedFields: z.array(z.string()).optional(),
       adminNotes: z.string().max(1500).optional(),
+      researchStatus: z.enum(['CACHED', 'PUBLISHED', 'NEEDS_CORRECTION', 'PENDING']).optional(),
       markResearchPublished: z.boolean().optional(),
     });
 
@@ -339,6 +341,10 @@ export async function updateOpportunity(req, res) {
       where: { id: req.params.id },
       data,
     });
+
+    if (parsed.data.applicationDeadline !== undefined) {
+      await syncRemindersWhenDeadlineChanges(existing.id, data.applicationDeadline);
+    }
 
     if (parsed.data.eligibility) {
       const el = parsed.data.eligibility;
@@ -411,6 +417,7 @@ export async function updateOpportunity(req, res) {
       (parsed.data.correctedFields?.length ||
         parsed.data.eligibility ||
         parsed.data.adminNotes !== undefined ||
+        parsed.data.researchStatus !== undefined ||
         parsed.data.markResearchPublished)
     ) {
       const payload = safeJsonParse(latestRec.extractedPayloadJson, {});
@@ -434,6 +441,10 @@ export async function updateOpportunity(req, res) {
         },
       };
 
+      const resolvedRecStatus = parsed.data.markResearchPublished
+        ? 'PUBLISHED'
+        : parsed.data.researchStatus ?? latestRec.status;
+
       await prisma.researchRecord.update({
         where: { id: latestRec.id },
         data: {
@@ -441,8 +452,8 @@ export async function updateOpportunity(req, res) {
           reviewedByUserId: req.user.id,
           adminNotes:
             parsed.data.adminNotes !== undefined ? parsed.data.adminNotes : latestRec.adminNotes,
-          status: parsed.data.markResearchPublished ? 'PUBLISHED' : latestRec.status,
-          publishedAt: parsed.data.markResearchPublished ? new Date() : latestRec.publishedAt,
+          status: resolvedRecStatus,
+          publishedAt: resolvedRecStatus === 'PUBLISHED' ? new Date() : latestRec.publishedAt,
         },
       });
     }

@@ -21,7 +21,8 @@ model User {
   applications       Application[]
   notifications      Notification[]
   reports            UserReport[]
-  reviewedResearch   ResearchRecord[]   @relation("ReviewedByAdmin")
+  reviewedResearch   ResearchRecord[]      @relation("ReviewedByAdmin")
+  reminders          ApplicationReminder[]
 }
 
 model UserProfile {
@@ -127,6 +128,7 @@ model Opportunity {
   analytics          AggregateSelectionAnalytics[]
   savedOpportunities SavedOpportunity[]
   applications       Application[]
+  reminders          ApplicationReminder[]
   userReports        UserReport[]
 
   @@index([opportunityType, workMode, status])
@@ -263,6 +265,26 @@ model Notification {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, isRead])
+}
+
+model ApplicationReminder {
+  id                   String    @id @default(cuid())
+  userId               String
+  opportunityId        String
+  leadDays             Int       @default(3)
+  isActive             Boolean   @default(true)
+  scheduledFor         DateTime?
+  triggeredAt          DateTime?
+  lastDeadlineSnapshot DateTime?
+  cancelledReason      String? // "USER_DISABLED" | "MARKED_APPLIED" | "DEADLINE_EXPIRED" | "DEADLINE_REMOVED"
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, opportunityId])
+  @@index([userId, isActive, scheduledFor])
 }
 
 model UserReport {

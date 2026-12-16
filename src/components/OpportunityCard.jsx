@@ -96,7 +96,7 @@ export default function OpportunityCard({
         <div className="text-xs tabular-nums text-[#53645F]">
           {opportunity.applicationDeadline ? (
             <span>
-              Deadline: <strong className="font-medium text-[#1D2B27]">{formatDate(opportunity.applicationDeadline)}</strong>
+              Deadline: <strong className="font-medium text-[#1D2B27]">{formatDate(opportunity.applicationDeadline, { utcDateOnly: true })}</strong>
               {daysLeft !== null && daysLeft >= 0 ? ` (${daysLeft}d left)` : ''}
             </span>
           ) : (

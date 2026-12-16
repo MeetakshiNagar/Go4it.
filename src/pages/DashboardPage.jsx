@@ -213,7 +213,7 @@ export default function DashboardPage() {
                         <div className="mt-1 flex items-center justify-between text-xs text-[#53645F]">
                           <span className="truncate">{item.company?.name}</span>
                           <span className="font-mono tabular-nums font-medium text-[#1B7A6D] shrink-0">
-                            {formatDate(item.applicationDeadline)}
+                            {formatDate(item.applicationDeadline, { utcDateOnly: true })}
                             {left !== null ? ` · ${left}d` : ''}
                           </span>
                         </div>
@@ -273,7 +273,9 @@ export default function DashboardPage() {
                       </div>
                     </div>
                     <span className="text-xs font-mono tabular-nums text-[#53645F] shrink-0">
-                      {opp.applicationDeadline ? formatDate(opp.applicationDeadline) : 'Rolling'}
+                      {opp.applicationDeadline
+                        ? formatDate(opp.applicationDeadline, { utcDateOnly: true })
+                        : 'Rolling'}
                     </span>
                   </li>
                 ))}

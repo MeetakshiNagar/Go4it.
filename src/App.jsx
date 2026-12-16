@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext.jsx';
+import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import Layout from './components/Layout.jsx';
 import AdminPortalPage from './pages/AdminPortalPage.jsx';
 import AnalyticsPage from './pages/AnalyticsPage.jsx';
@@ -8,10 +8,22 @@ import CareerAnalysisPage from './pages/CareerAnalysisPage.jsx';
 import ComparisonPage from './pages/ComparisonPage.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import ExplorePage from './pages/ExplorePage.jsx';
+import LandingPage from './pages/LandingPage.jsx';
 import NotificationsPage from './pages/NotificationsPage.jsx';
 import OpportunityDetailPage from './pages/OpportunityDetailPage.jsx';
 import ProfileSettingsPage from './pages/ProfileSettingsPage.jsx';
 import SavedApplicationsPage from './pages/SavedApplicationsPage.jsx';
+
+function HomeRoute() {
+  const { user, authLoading } = useAuth();
+  if (authLoading) {
+    return <div className="min-h-screen bg-[#F7FAF9]" />;
+  }
+  if (user) {
+    return <Navigate to="/dashboard" replace />;
+  }
+  return <LandingPage />;
+}
 
 export default function App() {
   return (
@@ -19,7 +31,8 @@ export default function App() {
       <AuthProvider>
         <Layout>
           <Routes>
-            <Route path="/" element={<DashboardPage />} />
+            <Route path="/" element={<HomeRoute />} />
+            <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/explore" element={<ExplorePage />} />
             <Route path="/opportunities/:idOrSlug" element={<OpportunityDetailPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />

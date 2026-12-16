@@ -3,6 +3,7 @@ export async function apiRequest(url, options = {}) {
 
   const requestHeaders = {
     'X-Requested-With': 'Go4it-Client',
+    'X-Timezone-Offset': String(new Date().getTimezoneOffset()),
     ...headers,
   };
 
@@ -34,7 +35,7 @@ export async function apiRequest(url, options = {}) {
   return data;
 }
 
-export function formatDate(dateStr) {
+export function formatDate(dateStr, { utcDateOnly = false } = {}) {
   if (!dateStr) return 'Not specified';
   const date = new Date(dateStr);
   if (Number.isNaN(date.getTime())) return 'Not specified';
@@ -42,6 +43,7 @@ export function formatDate(dateStr) {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
+    ...(utcDateOnly ? { timeZone: 'UTC' } : {}),
   });
 }
 
@@ -49,8 +51,27 @@ export function daysUntil(dateStr) {
   if (!dateStr) return null;
   const target = new Date(dateStr);
   if (Number.isNaN(target.getTime())) return null;
-  const diff = Math.ceil((target.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-  return diff;
+  const targetUtcDay = Date.UTC(
+    target.getUTCFullYear(),
+    target.getUTCMonth(),
+    target.getUTCDate()
+  );
+  const now = new Date();
+  const localTodayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((targetUtcDay - localTodayUtc) / (1000 * 60 * 60 * 24));
+}
+
+export function computeReminderDateStr(deadlineStr, leadDays) {
+  if (!deadlineStr) return null;
+  const target = new Date(deadlineStr);
+  if (Number.isNaN(target.getTime())) return null;
+  const targetUtcDay = Date.UTC(
+    target.getUTCFullYear(),
+    target.getUTCMonth(),
+    target.getUTCDate()
+  );
+  const remDate = new Date(targetUtcDay - Number(leadDays || 0) * 24 * 60 * 60 * 1000);
+  return formatDate(remDate.toISOString(), { utcDateOnly: true });
 }
 
 export function formatWorkMode(mode) {

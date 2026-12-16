@@ -142,10 +142,27 @@ function buildFieldProvenance({ opp, eligibility, latestResearch }) {
   };
 }
 
-export function serializeOpportunity(opp) {
+export function serializeOpportunity(opp, { includeAdminResearch = true } = {}) {
   if (!opp) return null;
 
-  const eligibility = opp.eligibility
+  const latestResearch =
+    Array.isArray(opp.researchRecords) && opp.researchRecords.length > 0
+      ? opp.researchRecords[0]
+      : null;
+
+  const parsedRec = latestResearch ? serializeResearchRecord(latestResearch) : null;
+  const adminCorrectedSet = new Set(parsedRec?.adminCorrections?.correctedFields || []);
+  const unconfirmedSet = new Set();
+
+  if (!includeAdminResearch && !opp.isSampleData && parsedRec && parsedRec.status !== 'PUBLISHED') {
+    for (const inc of parsedRec.inconsistencies || []) {
+      if (inc?.field && !adminCorrectedSet.has(inc.field)) {
+        unconfirmedSet.add(inc.field);
+      }
+    }
+  }
+
+  const rawEligibility = opp.eligibility
     ? {
         id: opp.eligibility.id,
         allowedAcademicYears: safeJsonParse(opp.eligibility.allowedAcademicYearsJson, []),
@@ -155,6 +172,22 @@ export function serializeOpportunity(opp) {
         minCgpa: opp.eligibility.minCgpa,
         cgpaScale: opp.eligibility.cgpaScale,
         additionalNotes: opp.eligibility.additionalNotes,
+      }
+    : null;
+
+  const eligibility = rawEligibility
+    ? {
+        ...rawEligibility,
+        allowedAcademicYears: unconfirmedSet.has('academicYears')
+          ? []
+          : rawEligibility.allowedAcademicYears,
+        allowedDegrees: unconfirmedSet.has('degrees') ? [] : rawEligibility.allowedDegrees,
+        allowedBranches: unconfirmedSet.has('branches') ? [] : rawEligibility.allowedBranches,
+        allowedGraduationYears: unconfirmedSet.has('graduationYears')
+          ? []
+          : rawEligibility.allowedGraduationYears,
+        minCgpa: unconfirmedSet.has('minCgpa') ? null : rawEligibility.minCgpa,
+        cgpaScale: unconfirmedSet.has('minCgpa') ? null : rawEligibility.cgpaScale,
       }
     : null;
 
@@ -171,13 +204,7 @@ export function serializeOpportunity(opp) {
     }
   }
 
-  const latestResearch = Array.isArray(opp.researchRecords) && opp.researchRecords.length > 0
-    ? opp.researchRecords[0]
-    : null;
-
-  const provenance = buildFieldProvenance({ opp, eligibility, latestResearch });
-
-  return {
+  const base = {
     id: opp.id,
     companyId: opp.companyId,
     company: opp.company || null,
@@ -192,9 +219,11 @@ export function serializeOpportunity(opp) {
     workMode: opp.workMode,
     description: opp.description,
     officialSourceUrl: opp.officialSourceUrl,
-    compensationText: opp.compensationText,
+    compensationText: unconfirmedSet.has('compensationText') ? null : opp.compensationText,
     durationText: opp.durationText,
-    applicationDeadline: opp.applicationDeadline,
+    applicationDeadline: unconfirmedSet.has('applicationDeadline')
+      ? null
+      : opp.applicationDeadline,
     recruitmentStages: safeJsonParse(opp.recruitmentStagesJson, []),
     status: opp.status,
     isSampleData: opp.isSampleData,
@@ -205,11 +234,19 @@ export function serializeOpportunity(opp) {
     requiredSkills,
     preferredSkills,
     researchSources: opp.researchSources || [],
+    analytics: Array.isArray(opp.analytics) ? opp.analytics.map(serializeAnalytics) : [],
+  };
+
+  if (!includeAdminResearch) {
+    return base;
+  }
+
+  return {
+    ...base,
     researchRecords: Array.isArray(opp.researchRecords)
       ? opp.researchRecords.map(serializeResearchRecord)
       : [],
-    analytics: Array.isArray(opp.analytics) ? opp.analytics.map(serializeAnalytics) : [],
-    provenance,
+    provenance: buildFieldProvenance({ opp, eligibility: rawEligibility, latestResearch }),
   };
 }
 

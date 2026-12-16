@@ -21,7 +21,7 @@ const navGroups = [
   {
     label: 'Discover',
     items: [
-      { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+      { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
       { to: '/explore', label: 'Explore Opportunities', icon: Compass },
       { to: '/analytics', label: 'Selection Intelligence', icon: BarChart3 },
       { to: '/compare', label: 'Compare Roles', icon: GitCompare },
@@ -39,7 +39,8 @@ const navGroups = [
 ];
 
 const routeTitles = {
-  '/': 'Dashboard',
+  '/': 'Home',
+  '/dashboard': 'Dashboard',
   '/explore': 'Explore Opportunities',
   '/analytics': 'Selection Intelligence & Analytics',
   '/analysis': 'My Career Analysis',
@@ -57,6 +58,11 @@ export default function Layout({ children }) {
   const location = useLocation();
   const navigate = useNavigate();
 
+  // Render full-bleed public landing page when unauthenticated at "/"
+  if (!user && location.pathname === '/') {
+    return children;
+  }
+
   const currentTitle = location.pathname.startsWith('/opportunities/')
     ? 'Opportunity Details'
     : routeTitles[location.pathname] || 'Go4it';
@@ -66,11 +72,13 @@ export default function Layout({ children }) {
     navigate('/');
   };
 
+  const homeDestination = user ? '/dashboard' : '/';
+
   const renderNavContent = () => (
     <div className="flex h-full flex-col justify-between py-5 px-4">
       <div className="space-y-6">
         <Link
-          to="/"
+          to={homeDestination}
           onClick={() => setMobileOpen(false)}
           className="flex items-center gap-3 px-2 py-1 rounded-lg focus-visible:outline-2 focus-visible:outline-[#35B6A4]"
         >
@@ -169,7 +177,7 @@ export default function Layout({ children }) {
             onClick={() => setMobileOpen(false)}
             className="block w-full text-center px-4 py-2.5 text-sm font-medium text-white bg-[#35B6A4] hover:bg-[#2A9C8C] rounded-lg transition-colors"
           >
-            Sign In / Register
+            Login / Sign Up
           </Link>
         )}
       </div>
@@ -218,7 +226,7 @@ export default function Layout({ children }) {
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <Link to="/" className="text-[#53645F] hover:text-[#1D2B27] hidden sm:inline whitespace-nowrap">
+              <Link to={homeDestination} className="text-[#53645F] hover:text-[#1D2B27] hidden sm:inline whitespace-nowrap">
                 Go4it
               </Link>
               <span className="text-[#A9E5DA] hidden sm:inline" aria-hidden="true">

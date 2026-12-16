@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Bookmark,
@@ -17,17 +17,18 @@ import {
   formatWorkMode,
 } from '../services/api.js';
 import DataChart from '../components/DataChart.jsx';
+import ReminderControl from '../components/ReminderControl.jsx';
+import SignInPromptModal from '../components/SignInPromptModal.jsx';
 
 export default function OpportunityDetailPage() {
   const { idOrSlug } = useParams();
   const { user, refreshUnreadCount } = useAuth();
-  const navigate = useNavigate();
 
   const [opportunity, setOpportunity] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [appStatus, setAppStatus] = useState('APPLIED');
+  const [appStatus, setAppStatus] = useState('PLANNED');
   const [appNotes, setAppNotes] = useState('');
   const [appSaving, setAppSaving] = useState(false);
   const [appFeedback, setAppFeedback] = useState('');
@@ -35,6 +36,8 @@ export default function OpportunityDetailPage() {
   const [showReportForm, setShowReportForm] = useState(false);
   const [reportForm, setReportForm] = useState({ reportType: 'INACCURACY', description: '' });
   const [reportFeedback, setReportFeedback] = useState('');
+
+  const [authPrompt, setAuthPrompt] = useState({ open: false, action: '' });
 
   const loadDetail = async () => {
     setLoading(true);
@@ -45,6 +48,9 @@ export default function OpportunityDetailPage() {
       if (data.opportunity?.userApplication) {
         setAppStatus(data.opportunity.userApplication.status);
         setAppNotes(data.opportunity.userApplication.notes || '');
+      } else {
+        setAppStatus('PLANNED');
+        setAppNotes('');
       }
     } catch (err) {
       setError(err.message || 'Opportunity not found.');
@@ -57,9 +63,16 @@ export default function OpportunityDetailPage() {
     loadDetail();
   }, [idOrSlug, user?.id]);
 
+  const openSignInPrompt = (action) => {
+    setAuthPrompt({
+      open: true,
+      action: action || 'save opportunities, track applications, and set deadline reminders',
+    });
+  };
+
   const handleToggleSave = async () => {
     if (!user) {
-      navigate('/auth', { state: { from: `/opportunities/${idOrSlug}` } });
+      openSignInPrompt('save this opportunity to your workspace');
       return;
     }
     try {
@@ -78,7 +91,7 @@ export default function OpportunityDetailPage() {
   const handleTrackApplication = async (e) => {
     e.preventDefault();
     if (!user) {
-      navigate('/auth', { state: { from: `/opportunities/${idOrSlug}` } });
+      openSignInPrompt('track your application status and notes');
       return;
     }
     setAppSaving(true);
@@ -92,7 +105,11 @@ export default function OpportunityDetailPage() {
           notes: appNotes,
         },
       });
-      setOpportunity((prev) => ({ ...prev, userApplication: res.application }));
+      setOpportunity((prev) => ({
+        ...prev,
+        userApplication: res.application,
+        userReminder: res.application?.reminder ?? prev.userReminder,
+      }));
       setAppFeedback(`Tracked as ${formatAppStatus(res.application.status)}.`);
       await refreshUnreadCount();
     } catch (err) {
@@ -135,33 +152,67 @@ export default function OpportunityDetailPage() {
 
   const eligibility = opportunity.eligibility || {};
   const analyticsRecord = opportunity.analytics?.[0] || null;
-  const provenance = opportunity.provenance || null;
-  const fieldProv = provenance?.fields || {};
 
-  const getFieldMetaText = (fieldKey, hasValue) => {
-    const code = fieldProv[fieldKey];
-    if (!hasValue || code === 'UNAVAILABLE') return 'Unavailable in current sources';
-    if (code === 'SAMPLE_DATA' || opportunity.isSampleData) return 'Sample data (illustrative)';
-    if (code === 'AI_RESEARCHED') return 'Documented in source';
-    if (code === 'ADMIN_CORRECTED') return 'Reviewed by administrator';
-    if (code === 'USER_PROVIDED_UNCONFIRMED') return 'User-provided (unconfirmed in AI research)';
-    return 'Provided in listing';
-  };
+  const hasCompensation = Boolean(opportunity.compensationText);
+  const hasDuration = Boolean(opportunity.durationText);
+  const hasDeadline = Boolean(opportunity.applicationDeadline);
+  const hasOverviewMetrics = hasCompensation || hasDuration || hasDeadline;
 
-  const renderFieldProvenanceLine = (fieldKey, hasValue) => {
-    const code = fieldProv[fieldKey];
-    const text = getFieldMetaText(fieldKey, hasValue);
-    const isUnconfirmed = code === 'USER_PROVIDED_UNCONFIRMED';
-    return (
-      <div
-        className={`mt-0.5 text-[11px] ${
-          isUnconfirmed ? 'text-[#B45309]' : 'text-[#53645F]'
-        }`}
-      >
-        {text}
-      </div>
-    );
-  };
+  const eligibilityItems = [
+    eligibility.allowedAcademicYears?.length
+      ? {
+          key: 'academicYears',
+          label: 'Academic Years',
+          value: eligibility.allowedAcademicYears.join(', '),
+          mono: false,
+        }
+      : null,
+    eligibility.allowedGraduationYears?.length
+      ? {
+          key: 'graduationYears',
+          label: 'Graduation Years',
+          value: eligibility.allowedGraduationYears.join(', '),
+          mono: true,
+        }
+      : null,
+    eligibility.allowedDegrees?.length
+      ? {
+          key: 'degrees',
+          label: 'Eligible Degrees',
+          value: eligibility.allowedDegrees.join(', '),
+          mono: false,
+        }
+      : null,
+    eligibility.allowedBranches?.length
+      ? {
+          key: 'branches',
+          label: 'Eligible Branches',
+          value: eligibility.allowedBranches.join(', '),
+          mono: false,
+        }
+      : null,
+    eligibility.minCgpa !== null && eligibility.minCgpa !== undefined
+      ? {
+          key: 'minCgpa',
+          label: 'Minimum CGPA Cutoff',
+          value: `${eligibility.minCgpa} / ${eligibility.cgpaScale || '10.0'}`,
+          mono: true,
+        }
+      : null,
+    opportunity.requiredSkills?.length
+      ? {
+          key: 'requiredSkills',
+          label: 'Required Technical Skills',
+          value: opportunity.requiredSkills.map((s) => s.name).join(', '),
+          mono: false,
+        }
+      : null,
+  ].filter(Boolean);
+
+  const hasAnyEligibilityDetails =
+    eligibilityItems.length > 0 ||
+    (opportunity.preferredSkills?.length || 0) > 0 ||
+    Boolean(eligibility.additionalNotes);
 
   return (
     <div className="space-y-8">
@@ -191,12 +242,12 @@ export default function OpportunityDetailPage() {
               <span>{opportunity.location}, {opportunity.country}</span>
               <span aria-hidden="true">·</span>
               <span>{formatWorkMode(opportunity.workMode)}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-medium text-[#1B7A6D]">
-                {opportunity.isSampleData
-                  ? 'Sample Data (Illustrative)'
-                  : provenance?.label || 'User-Provided Listing'}
-              </span>
+              {opportunity.isSampleData && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-medium text-[#1B7A6D]">Sample Data (Illustrative)</span>
+                </>
+              )}
             </div>
           </div>
 
@@ -228,51 +279,40 @@ export default function OpportunityDetailPage() {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#35B6A4] hover:bg-[#2A9C8C] rounded-lg transition-colors"
             >
-              <span>
-                {provenance && !provenance.hasSpecificOpportunityUrl
-                  ? 'Company Careers Portal'
-                  : 'Official Opportunity Page'}
-              </span>
+              <span>Official Opportunity Page</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-[#EDF4F1] text-sm">
-          <div>
-            <div className="text-xs text-[#53645F]">Compensation</div>
-            <div className="mt-1 font-medium text-[#1D2B27]">
-              {opportunity.compensationText || 'Unavailable in current sources'}
-            </div>
-            {renderFieldProvenanceLine('compensationText', Boolean(opportunity.compensationText))}
+        {hasOverviewMetrics && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-[#EDF4F1] text-sm">
+            {hasCompensation && (
+              <div>
+                <div className="text-xs text-[#53645F]">Compensation</div>
+                <div className="mt-1 font-medium text-[#1D2B27]">{opportunity.compensationText}</div>
+              </div>
+            )}
+            {hasDuration && (
+              <div>
+                <div className="text-xs text-[#53645F]">Duration</div>
+                <div className="mt-1 font-medium text-[#1D2B27]">{opportunity.durationText}</div>
+              </div>
+            )}
+            {hasDeadline && (
+              <div>
+                <div className="text-xs text-[#53645F]">Application Deadline</div>
+                <div className="mt-1 font-mono tabular-nums font-medium text-[#1D2B27]">
+                  {formatDate(opportunity.applicationDeadline, { utcDateOnly: true })}
+                </div>
+              </div>
+            )}
           </div>
-          <div>
-            <div className="text-xs text-[#53645F]">Duration</div>
-            <div className="mt-1 font-medium text-[#1D2B27]">
-              {opportunity.durationText || 'Unavailable in current sources'}
-            </div>
-            {renderFieldProvenanceLine('durationText', Boolean(opportunity.durationText))}
-          </div>
-          <div>
-            <div className="text-xs text-[#53645F]">Application Deadline</div>
-            <div className="mt-1 font-mono tabular-nums font-medium text-[#1D2B27]">
-              {opportunity.applicationDeadline
-                ? formatDate(opportunity.applicationDeadline)
-                : 'Unavailable in current sources'}
-            </div>
-            {renderFieldProvenanceLine('applicationDeadline', Boolean(opportunity.applicationDeadline))}
-          </div>
-        </div>
-
-        {!opportunity.isSampleData && provenance && !provenance.hasSpecificOpportunityUrl && (
-          <p className="text-xs text-[#53645F] bg-[#F7FAF9] border border-[#E6F0EC] rounded-lg px-3.5 py-2.5">
-            Source Scope Note: The linked URL points to the company&apos;s general website or careers portal rather than a vacancy-specific posting page. Check the official careers portal directly for open dates and regional rules.
-          </p>
         )}
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left 2 columns: Role Overview, Eligibility & Provenance, Stages, Aggregate Analytics */}
+        {/* Left 2 columns: Role Overview, Eligibility, Stages, Aggregate Analytics */}
         <div className="lg:col-span-2 space-y-6">
           <section className="bg-white border border-[#DCEAE5] rounded-xl p-6 space-y-3">
             <h3 className="font-display text-lg font-semibold text-[#1D2B27]">
@@ -290,102 +330,47 @@ export default function OpportunityDetailPage() {
           </section>
 
           <section className="bg-white border border-[#DCEAE5] rounded-xl p-6 space-y-4">
-            <div>
-              <h3 className="font-display text-lg font-semibold text-[#1D2B27]">
-                Eligibility &amp; Required Skills
-              </h3>
-              <p className="text-xs text-[#53645F]">
-                Each criterion indicates its origin (source-documented, user-provided, or sample data) — strictly separate from your personalized alignment.
-              </p>
-            </div>
+            <h3 className="font-display text-lg font-semibold text-[#1D2B27]">
+              Eligibility &amp; Required Skills
+            </h3>
 
-            {!opportunity.isSampleData && provenance?.inconsistencies?.length > 0 && (
-              <div className="text-xs text-[#53645F] bg-[#F7FAF9] border border-[#E6F0EC] rounded-lg px-3.5 py-2.5">
-                Transparency Notice: Some manually entered fields below could not be confirmed by automated source research and are marked as user-provided (unconfirmed). Unavailable criteria are not assumed.
-              </div>
-            )}
+            {hasAnyEligibilityDetails ? (
+              <>
+                {eligibilityItems.length > 0 && (
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                    {eligibilityItems.map((item) => (
+                      <div key={item.key}>
+                        <dt className="text-xs text-[#53645F]">{item.label}</dt>
+                        <dd
+                          className={`mt-1 font-medium text-[#1D2B27] ${
+                            item.mono ? 'font-mono tabular-nums' : ''
+                          }`}
+                        >
+                          {item.value}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
 
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-              <div>
-                <dt className="text-xs text-[#53645F]">Academic Years</dt>
-                <dd className="mt-1 font-medium text-[#1D2B27]">
-                  {eligibility.allowedAcademicYears?.length
-                    ? eligibility.allowedAcademicYears.join(', ')
-                    : 'Unavailable in current sources'}
-                </dd>
-                {renderFieldProvenanceLine(
-                  'academicYears',
-                  Boolean(eligibility.allowedAcademicYears?.length)
+                {opportunity.preferredSkills?.length > 0 && (
+                  <div className="text-sm pt-2 border-t border-[#EDF4F1]">
+                    <span className="text-xs text-[#53645F]">Preferred Skills: </span>
+                    <span className="font-medium text-[#1D2B27]">
+                      {opportunity.preferredSkills.map((s) => s.name).join(', ')}
+                    </span>
+                  </div>
                 )}
-              </div>
-              <div>
-                <dt className="text-xs text-[#53645F]">Graduation Years</dt>
-                <dd className="mt-1 font-mono tabular-nums font-medium text-[#1D2B27]">
-                  {eligibility.allowedGraduationYears?.length
-                    ? eligibility.allowedGraduationYears.join(', ')
-                    : 'Unavailable in current sources'}
-                </dd>
-                {renderFieldProvenanceLine(
-                  'graduationYears',
-                  Boolean(eligibility.allowedGraduationYears?.length)
-                )}
-              </div>
-              <div>
-                <dt className="text-xs text-[#53645F]">Eligible Degrees</dt>
-                <dd className="mt-1 font-medium text-[#1D2B27]">
-                  {eligibility.allowedDegrees?.length
-                    ? eligibility.allowedDegrees.join(', ')
-                    : 'Unavailable in current sources'}
-                </dd>
-                {renderFieldProvenanceLine('degrees', Boolean(eligibility.allowedDegrees?.length))}
-              </div>
-              <div>
-                <dt className="text-xs text-[#53645F]">Eligible Branches</dt>
-                <dd className="mt-1 font-medium text-[#1D2B27]">
-                  {eligibility.allowedBranches?.length
-                    ? eligibility.allowedBranches.join(', ')
-                    : 'Unavailable in current sources'}
-                </dd>
-                {renderFieldProvenanceLine('branches', Boolean(eligibility.allowedBranches?.length))}
-              </div>
-              <div>
-                <dt className="text-xs text-[#53645F]">Minimum CGPA Cutoff</dt>
-                <dd className="mt-1 font-mono tabular-nums font-medium text-[#1D2B27]">
-                  {eligibility.minCgpa !== null && eligibility.minCgpa !== undefined
-                    ? `${eligibility.minCgpa} / ${eligibility.cgpaScale || '10.0'}`
-                    : 'Unavailable in current sources'}
-                </dd>
-                {renderFieldProvenanceLine(
-                  'minCgpa',
-                  eligibility.minCgpa !== null && eligibility.minCgpa !== undefined
-                )}
-              </div>
-              <div>
-                <dt className="text-xs text-[#53645F]">Required Technical Skills</dt>
-                <dd className="mt-1 font-medium text-[#1D2B27]">
-                  {opportunity.requiredSkills?.length
-                    ? opportunity.requiredSkills.map((s) => s.name).join(', ')
-                    : 'Unavailable in current sources'}
-                </dd>
-                {renderFieldProvenanceLine(
-                  'requiredSkills',
-                  Boolean(opportunity.requiredSkills?.length)
-                )}
-              </div>
-            </dl>
 
-            {opportunity.preferredSkills?.length > 0 && (
-              <div className="text-sm pt-2 border-t border-[#EDF4F1]">
-                <span className="text-xs text-[#53645F]">Preferred Skills: </span>
-                <span className="font-medium text-[#1D2B27]">
-                  {opportunity.preferredSkills.map((s) => s.name).join(', ')}
-                </span>
-              </div>
-            )}
-
-            {eligibility.additionalNotes && (
-              <p className="text-xs text-[#53645F] bg-[#F7FAF9] border border-[#E6F0EC] rounded-lg px-3.5 py-2.5">
-                {eligibility.additionalNotes}
+                {eligibility.additionalNotes && (
+                  <p className="text-xs text-[#53645F] bg-[#F7FAF9] border border-[#E6F0EC] rounded-lg px-3.5 py-2.5">
+                    {eligibility.additionalNotes}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-[#53645F]">
+                Refer to the official opportunity listing for full eligibility details.
               </p>
             )}
           </section>
@@ -393,7 +378,7 @@ export default function OpportunityDetailPage() {
           {opportunity.recruitmentStages?.length > 0 && (
             <section className="bg-white border border-[#DCEAE5] rounded-xl p-6 space-y-3">
               <h3 className="font-display text-lg font-semibold text-[#1D2B27]">
-                Documented Recruitment Stages
+                Recruitment Stages
               </h3>
               <ol className="space-y-2.5 text-sm text-[#1D2B27]">
                 {opportunity.recruitmentStages.map((stage, idx) => (
@@ -408,31 +393,34 @@ export default function OpportunityDetailPage() {
             </section>
           )}
 
-          {/* Historical Aggregate Selection Intelligence */}
-          <section className="bg-white border border-[#DCEAE5] rounded-xl p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h3 className="font-display text-lg font-semibold text-[#1D2B27]">
-                  Historical Selection Intelligence (Aggregate)
-                </h3>
-                <p className="text-xs text-[#53645F]">
-                  Publicly documented selected candidates only — never individual profiles or fabricated probabilities.
-                </p>
+          {/* Historical Aggregate Selection Intelligence (shown when available) */}
+          {analyticsRecord ? (
+            <section className="bg-white border border-[#DCEAE5] rounded-xl p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-lg font-semibold text-[#1D2B27]">
+                    Historical Selection Intelligence (Aggregate)
+                  </h3>
+                  <p className="text-xs text-[#53645F]">
+                    Aggregate patterns from documented cohorts — never individual profiles or selection probabilities.
+                  </p>
+                </div>
+                <Link
+                  to="/analytics"
+                  className="text-xs font-medium text-[#1B7A6D] hover:underline whitespace-nowrap"
+                >
+                  Full Intelligence Explorer
+                </Link>
               </div>
-              <Link
-                to="/analytics"
-                className="text-xs font-medium text-[#1B7A6D] hover:underline whitespace-nowrap"
-              >
-                Full Intelligence Explorer
-              </Link>
-            </div>
 
-            {analyticsRecord ? (
               <div className="space-y-4">
                 <div className="bg-[#E8F7F3] border border-[#A9E5DA] rounded-lg p-4 text-xs text-[#1D2B27] space-y-1">
                   <div className="font-semibold">
                     {analyticsRecord.isSampleData ? 'Illustrative Sample Dataset · ' : ''}
-                    Reporting Period: {analyticsRecord.reportingPeriod} · Documented Sample Size: {analyticsRecord.sampleSize ?? 'Not disclosed'}
+                    Reporting Period: {analyticsRecord.reportingPeriod}
+                    {analyticsRecord.sampleSize !== null && analyticsRecord.sampleSize !== undefined
+                      ? ` · Sample Size: ${analyticsRecord.sampleSize}`
+                      : ''}
                   </div>
                   <p className="text-[#53645F]">{analyticsRecord.sourceCoverageNote}</p>
                   <p className="text-[#53645F]">{analyticsRecord.dataLimitationsNote}</p>
@@ -449,21 +437,39 @@ export default function OpportunityDetailPage() {
                   />
                 </div>
               </div>
-            ) : (
-              <p className="text-sm text-[#53645F] bg-[#F7FAF9] border border-[#E6F0EC] rounded-lg p-4">
-                Historical aggregate selection intelligence is currently unavailable for this opportunity in documented sources.
-              </p>
-            )}
 
-            {opportunity.researchSources?.length > 0 && (
-              <div className="pt-3 border-t border-[#EDF4F1] space-y-2 text-xs">
-                <div className="font-semibold text-[#1D2B27]">Referenced Sources</div>
+              {opportunity.researchSources?.length > 0 && (
+                <div className="pt-3 border-t border-[#EDF4F1] space-y-2 text-xs">
+                  <div className="font-semibold text-[#1D2B27]">Referenced Sources</div>
+                  <ul className="space-y-1.5 text-[#53645F]">
+                    {opportunity.researchSources.map((src) => (
+                      <li key={src.id}>
+                        <span className="font-medium text-[#1D2B27]">{src.title}</span>
+                        {' · '}
+                        <a
+                          href={src.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[#1B7A6D] hover:underline break-all"
+                        >
+                          {src.sourceUrl}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+          ) : (
+            opportunity.researchSources?.length > 0 && (
+              <section className="bg-white border border-[#DCEAE5] rounded-xl p-6 space-y-2 text-xs">
+                <h3 className="font-display text-base font-semibold text-[#1D2B27]">
+                  Referenced Sources
+                </h3>
                 <ul className="space-y-1.5 text-[#53645F]">
                   {opportunity.researchSources.map((src) => (
                     <li key={src.id}>
                       <span className="font-medium text-[#1D2B27]">{src.title}</span>
-                      {' · '}
-                      <span>{src.isSampleData ? 'Sample reference' : src.sourceType.replace(/_/g, ' ')}</span>
                       {' · '}
                       <a
                         href={src.sourceUrl}
@@ -476,12 +482,12 @@ export default function OpportunityDetailPage() {
                     </li>
                   ))}
                 </ul>
-              </div>
-            )}
-          </section>
+              </section>
+            )
+          )}
         </div>
 
-        {/* Right Column: Personalized Alignment + Application Tracker + Report */}
+        {/* Right Column: Personalized Alignment + Deadline Reminder + Application Tracker + Report */}
         <aside className="space-y-6">
           <section className="bg-[#E8F7F3] border border-[#A9E5DA] rounded-xl p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -525,6 +531,25 @@ export default function OpportunityDetailPage() {
                 </Link>
               </div>
             )}
+          </section>
+
+          <section className="bg-white border border-[#DCEAE5] rounded-xl p-5 space-y-3">
+            <h3 className="font-display text-base font-semibold text-[#1D2B27]">
+              Deadline Reminder
+            </h3>
+            <ReminderControl
+              opportunity={opportunity}
+              reminder={opportunity.userReminder}
+              applicationStatus={opportunity.userApplication?.status}
+              isGuest={!user}
+              onRequireAuth={openSignInPrompt}
+              onUpdated={(updatedReminder) =>
+                setOpportunity((prev) => ({
+                  ...prev,
+                  userReminder: updatedReminder,
+                }))
+              }
+            />
           </section>
 
           <section className="bg-white border border-[#DCEAE5] rounded-xl p-5 space-y-4">
@@ -635,6 +660,13 @@ export default function OpportunityDetailPage() {
           </section>
         </aside>
       </div>
+
+      <SignInPromptModal
+        isOpen={authPrompt.open}
+        onClose={() => setAuthPrompt({ open: false, action: '' })}
+        actionDescription={authPrompt.action}
+        returnTo={`/opportunities/${idOrSlug}`}
+      />
     </div>
   );
 }

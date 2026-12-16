@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { prisma } from '../db/prisma.js';
 import { evaluateOpportunityAlignment } from '../services/matchingService.js';
+import {
+  evaluateDueRemindersForUser,
+  parseTimezoneOffsetMinutes,
+} from '../services/reminderService.js';
 import { serializeOpportunity, serializeUserProfile } from '../services/serializers.js';
 
 const opportunityInclude = {
@@ -45,7 +49,7 @@ export async function listOpportunities(req, res) {
       orderBy: { postedAt: 'desc' },
     });
 
-    let items = rawList.map(serializeOpportunity);
+    let items = rawList.map((opp) => serializeOpportunity(opp, { includeAdminResearch: false }));
 
     const search = String(q).trim().toLowerCase();
     if (search) {
@@ -166,7 +170,9 @@ export async function getDashboardSummary(req, res) {
       orderBy: { postedAt: 'desc' },
     });
 
-    const serialized = rawOpportunities.map(serializeOpportunity);
+    const serialized = rawOpportunities.map((opp) =>
+      serializeOpportunity(opp, { includeAdminResearch: false })
+    );
     const recentlyAdded = serialized.slice(0, 4);
 
     const upcomingDeadlines = serialized
@@ -180,6 +186,7 @@ export async function getDashboardSummary(req, res) {
     let profileComplete = false;
 
     if (req.user) {
+      await evaluateDueRemindersForUser(req.user.id, parseTimezoneOffsetMinutes(req));
       const [savedRecs, appRecs, profileRec] = await Promise.all([
         prisma.savedOpportunity.findMany({
           where: { userId: req.user.id },
@@ -264,17 +271,21 @@ export async function getOpportunityDetail(req, res) {
       return res.status(404).json({ error: 'Opportunity not found.' });
     }
 
-    const serialized = serializeOpportunity(opp);
+    const serialized = serializeOpportunity(opp, { includeAdminResearch: false });
     let isSaved = false;
     let userApplication = null;
+    let userReminder = null;
     let alignment = null;
 
     if (req.user) {
-      const [saved, app, profileRec] = await Promise.all([
+      const [saved, app, rem, profileRec] = await Promise.all([
         prisma.savedOpportunity.findUnique({
           where: { userId_opportunityId: { userId: req.user.id, opportunityId: opp.id } },
         }),
         prisma.application.findUnique({
+          where: { userId_opportunityId: { userId: req.user.id, opportunityId: opp.id } },
+        }),
+        prisma.applicationReminder.findUnique({
           where: { userId_opportunityId: { userId: req.user.id, opportunityId: opp.id } },
         }),
         prisma.userProfile.findUnique({
@@ -284,8 +295,12 @@ export async function getOpportunityDetail(req, res) {
       ]);
       isSaved = Boolean(saved);
       userApplication = app;
+      userReminder = rem || null;
       if (profileRec) {
-        alignment = evaluateOpportunityAlignment(serializeUserProfile(profileRec), serialized);
+        alignment = evaluateOpportunityAlignment(
+          serializeUserProfile(profileRec),
+          serialized
+        );
       }
     }
 
@@ -294,6 +309,7 @@ export async function getOpportunityDetail(req, res) {
         ...serialized,
         isSaved,
         userApplication,
+        userReminder,
         alignment,
       },
     });
@@ -335,7 +351,9 @@ export async function compareOpportunities(req, res) {
     });
 
     // Preserve requested order
-    const byId = new Map(found.map((f) => [f.id, serializeOpportunity(f)]));
+    const byId = new Map(
+      found.map((f) => [f.id, serializeOpportunity(f, { includeAdminResearch: false })])
+    );
     const compared = ids.map((id) => byId.get(id)).filter(Boolean);
 
     return res.json({ compared, options: allOptions });

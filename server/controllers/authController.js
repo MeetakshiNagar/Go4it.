@@ -8,6 +8,10 @@ import {
   signAuthToken,
   verifyPassword,
 } from '../services/authService.js';
+import {
+  evaluateDueRemindersForUser,
+  parseTimezoneOffsetMinutes,
+} from '../services/reminderService.js';
 
 const registerSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
@@ -110,6 +114,12 @@ export async function login(req, res) {
 
     const token = signAuthToken(safeUser);
     setAuthCookie(req, res, token);
+
+    try {
+      await evaluateDueRemindersForUser(safeUser.id, parseTimezoneOffsetMinutes(req));
+    } catch (remErr) {
+      console.warn('Reminder evaluation on login warning:', remErr);
+    }
 
     return res.json({ user: safeUser });
   } catch (err) {

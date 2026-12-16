@@ -4,6 +4,7 @@ import { GitCompare, RotateCcw, Search } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { apiRequest } from '../services/api.js';
 import OpportunityCard from '../components/OpportunityCard.jsx';
+import SignInPromptModal from '../components/SignInPromptModal.jsx';
 
 export default function ExplorePage() {
   const { user } = useAuth();
@@ -14,6 +15,7 @@ export default function ExplorePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [compareIds, setCompareIds] = useState([]);
+  const [authPromptOpen, setAuthPromptOpen] = useState(false);
 
   const [filters, setFilters] = useState({
     q: '',
@@ -54,7 +56,7 @@ export default function ExplorePage() {
 
   const handleToggleSave = async (opp) => {
     if (!user) {
-      navigate('/auth', { state: { from: '/explore' } });
+      setAuthPromptOpen(true);
       return;
     }
     try {
@@ -311,6 +313,13 @@ export default function ExplorePage() {
           ))}
         </div>
       )}
+
+      <SignInPromptModal
+        isOpen={authPromptOpen}
+        onClose={() => setAuthPromptOpen(false)}
+        actionDescription="save opportunities to your workspace and configure deadline reminders"
+        returnTo="/explore"
+      />
     </div>
   );
 }

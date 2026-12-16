@@ -16,6 +16,38 @@ export function AuthProvider({ children }) {
     try {
       const data = await apiRequest('/api/workspace/notifications');
       setUnreadNotifications(data.unreadCount || 0);
+
+      if (
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        window.Notification.permission === 'granted' &&
+        localStorage.getItem('go4it_browser_alerts') === 'true'
+      ) {
+        const seenKey = 'go4it_notified_ids';
+        let seenIds = [];
+        try {
+          seenIds = JSON.parse(sessionStorage.getItem(seenKey) || '[]');
+        } catch {
+          seenIds = [];
+        }
+        const seenSet = new Set(seenIds);
+        const dueReminders = (data.notifications || []).filter(
+          (n) => !n.isRead && n.type === 'DEADLINE_REMINDER' && !seenSet.has(n.id)
+        );
+        for (const rem of dueReminders) {
+          seenSet.add(rem.id);
+          try {
+            new window.Notification(rem.title, { body: rem.message });
+          } catch {
+            // Ignore browser Notification constructor errors in restricted iframes
+          }
+        }
+        try {
+          sessionStorage.setItem(seenKey, JSON.stringify(Array.from(seenSet).slice(-50)));
+        } catch {
+          // Ignore storage errors
+        }
+      }
     } catch {
       setUnreadNotifications(0);
     }

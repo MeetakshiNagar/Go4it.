@@ -171,12 +171,13 @@ export async function analyzeCareerAlignment(req, res) {
         company: true,
         eligibility: true,
         skills: { include: { skill: true } },
+        researchRecords: { orderBy: { updatedAt: 'desc' }, take: 2 },
       },
       orderBy: { postedAt: 'desc' },
     });
 
     const evaluations = opportunities.map((opp) => {
-      const serialized = serializeOpportunity(opp);
+      const serialized = serializeOpportunity(opp, { includeAdminResearch: false });
       const evaluation = evaluateOpportunityAlignment(profileInput, serialized);
       return {
         opportunity: serialized,

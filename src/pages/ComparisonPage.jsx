@@ -84,7 +84,10 @@ export default function ComparisonPage() {
     },
     {
       label: 'Application Deadline',
-      render: (o) => (o?.applicationDeadline ? formatDate(o.applicationDeadline) : 'Rolling / Not specified'),
+      render: (o) =>
+        o?.applicationDeadline
+          ? formatDate(o.applicationDeadline, { utcDateOnly: true })
+          : 'Rolling / Not specified',
     },
     {
       label: 'Academic Years',

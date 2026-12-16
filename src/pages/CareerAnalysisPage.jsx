@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, FileUp, Plus, Sparkles, X, XCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { apiRequest, formatDate, formatOpportunityType, formatWorkMode } from '../services/api.js';
+import SignInPromptModal from '../components/SignInPromptModal.jsx';
 
 const emptyProfile = {
   academicYear: '3rd Year',
@@ -44,6 +45,7 @@ export default function CareerAnalysisPage() {
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const [expandedId, setExpandedId] = useState(null);
+  const [authPromptOpen, setAuthPromptOpen] = useState(false);
 
   useEffect(() => {
     const init = async () => {
@@ -227,12 +229,13 @@ export default function CareerAnalysisPage() {
         </div>
 
         {!user && (
-          <Link
-            to="/auth"
-            className="px-4 py-2 text-xs font-medium text-white bg-[#35B6A4] hover:bg-[#2A9C8C] rounded-lg whitespace-nowrap shrink-0"
+          <button
+            type="button"
+            onClick={() => setAuthPromptOpen(true)}
+            className="px-4 py-2 text-xs font-medium text-white bg-[#35B6A4] hover:bg-[#2A9C8C] rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
           >
             Sign In to Save Profile
-          </Link>
+          </button>
         )}
       </div>
 
@@ -755,6 +758,13 @@ export default function CareerAnalysisPage() {
           </div>
         </section>
       </div>
+
+      <SignInPromptModal
+        isOpen={authPromptOpen}
+        onClose={() => setAuthPromptOpen(false)}
+        actionDescription="save your career analysis profile and resume permanently"
+        returnTo="/analysis"
+      />
     </div>
   );
 }

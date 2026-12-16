@@ -7,6 +7,7 @@ import {
   Lock,
   RefreshCw,
   ShieldAlert,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { apiRequest, formatDate, formatOpportunityType } from '../services/api.js';
@@ -81,6 +82,7 @@ function buildEditState(opp) {
     minCgpa: elig.minCgpa !== null && elig.minCgpa !== undefined ? String(elig.minCgpa) : '',
     additionalNotes: elig.additionalNotes || '',
     adminNotes: latestRec?.adminNotes || '',
+    researchStatus: latestRec?.status || 'PENDING',
     status: opp.status || 'DRAFT',
   };
 }
@@ -213,9 +215,24 @@ export default function AdminPortalPage() {
   const openOpportunityReview = (opp) => {
     setReviewOppId(opp.id);
     setEditForm(buildEditState(opp));
-    setActiveTab('opportunities');
     setError('');
   };
+
+  const closeOpportunityReview = () => {
+    setReviewOppId(null);
+    setEditForm(null);
+  };
+
+  useEffect(() => {
+    if (!reviewOppId) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        closeOpportunityReview();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [reviewOppId]);
 
   const handleCreateCompany = async (e) => {
     e.preventDefault();
@@ -333,6 +350,7 @@ export default function AdminPortalPage() {
           },
           correctedFields: changedFields,
           adminNotes: editForm.adminNotes,
+          researchStatus: editForm.researchStatus,
           markResearchPublished: publishNow,
         },
       });
@@ -534,531 +552,6 @@ export default function AdminPortalPage() {
         <>
           {activeTab === 'opportunities' && (
             <div className="space-y-6">
-              {/* Pre-Publication Research Review & Correction Workspace */}
-              {reviewedOpportunity && editForm && (
-                <section className="bg-white border border-[#35B6A4] rounded-2xl p-6 space-y-6">
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-[#EDF4F1]">
-                    <div>
-                      <div className="text-xs font-medium text-[#1B7A6D]">
-                        Pre-Publication Research Review & Correction · {reviewedOpportunity.company?.name} · Status: {reviewedOpportunity.status}
-                      </div>
-                      <h3 className="font-display text-xl font-bold text-[#1D2B27] mt-0.5">
-                        {reviewedOpportunity.title}
-                      </h3>
-                      <div className="text-xs text-[#53645F] mt-1">
-                        Data Origin: {reviewedOpportunity.provenance?.label || 'User-Provided'}
-                        {reviewedRecord
-                          ? ` · Provider: ${reviewedRecord.providerName} · Retrieved ${formatDate(reviewedRecord.retrievedAt)} · Audit Status: ${reviewedRecord.status}`
-                          : ' · No AI research record run yet for this opportunity'}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={runningResearchKey === reviewedOpportunity.id}
-                        onClick={() =>
-                          handleRunResearch(reviewedOpportunity.companyId, reviewedOpportunity.id, true)
-                        }
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#1B7A6D] bg-[#E8F7F3] hover:bg-[#A9E5DA]/50 rounded-lg cursor-pointer"
-                      >
-                        <RefreshCw
-                          className={`w-3.5 h-3.5 ${
-                            runningResearchKey === reviewedOpportunity.id ? 'animate-spin' : ''
-                          }`}
-                        />
-                        <span>
-                          {reviewedRecord ? 'Re-run Azure AI Research' : 'Run Azure AI Research'}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReviewOppId(null);
-                          setEditForm(null);
-                        }}
-                        className="px-3 py-2 text-xs font-medium text-[#53645F] bg-[#F7FAF9] border border-[#DCEAE5] rounded-lg hover:text-[#1D2B27] cursor-pointer"
-                      >
-                        Close Review
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Warning if inconsistencies or general-only URL */}
-                  {(reviewedInconsistencies.length > 0 ||
-                    !reviewedOpportunity.provenance?.hasSpecificOpportunityUrl) && (
-                    <div className="bg-[#FEF3F2] border border-[#FECDCA] rounded-xl p-4 space-y-2 text-xs text-[#912018]">
-                      <div className="flex items-center gap-2 font-semibold">
-                        <AlertTriangle className="w-4 h-4 shrink-0" />
-                        <span>Attention Required Before Publication</span>
-                      </div>
-                      {!reviewedOpportunity.provenance?.hasSpecificOpportunityUrl && (
-                        <div>
-                          The linked official URL matches the company&apos;s general website or careers portal rather than a specific vacancy URL. General careers pages cannot confirm opportunity-specific eligibility or deadlines.
-                        </div>
-                      )}
-                      {reviewedInconsistencies.map((inc, idx) => (
-                        <div key={idx}>
-                          • <strong>{inc.label}:</strong> {inc.message}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-                    {/* Left Column: Complete Research Findings, Sources, Provenance, Analytics */}
-                    <div className="xl:col-span-7 space-y-5">
-                      {/* Source Classification */}
-                      <div className="bg-[#F7FAF9] border border-[#DCEAE5] rounded-xl p-4 space-y-3 text-xs">
-                        <div className="font-semibold text-[#1D2B27]">
-                          Source Classification (Specific Vacancy vs. General Careers Page)
-                        </div>
-                        <div className="space-y-1.5">
-                          <div className="font-medium text-[#1B7A6D]">
-                            Specific Official Opportunity Sources ({reviewedSourceClass?.specificSources?.length || 0})
-                          </div>
-                          {reviewedSourceClass?.specificSources?.length > 0 ? (
-                            <ul className="space-y-1">
-                              {reviewedSourceClass.specificSources.map((src, i) => (
-                                <li key={i}>
-                                  <span className="text-[#1D2B27] font-medium">{src.title}: </span>
-                                  <a
-                                    href={src.sourceUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-[#1B7A6D] hover:underline break-all"
-                                  >
-                                    {src.sourceUrl}
-                                  </a>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <div className="text-[#53645F]">
-                              None linked yet — no specific official vacancy page URL has been supplied for this role.
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="space-y-1.5 pt-2 border-t border-[#DCEAE5]">
-                          <div className="font-medium text-[#53645F]">
-                            General Company Careers &amp; Reference Sources ({reviewedSourceClass?.generalSources?.length || 0})
-                          </div>
-                          {reviewedSourceClass?.generalSources?.length > 0 ? (
-                            <ul className="space-y-1">
-                              {reviewedSourceClass.generalSources.map((src, i) => (
-                                <li key={i}>
-                                  <span className="text-[#1D2B27]">{src.title}: </span>
-                                  <a
-                                    href={src.sourceUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-[#1B7A6D] hover:underline break-all"
-                                  >
-                                    {src.sourceUrl}
-                                  </a>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <div className="text-[#53645F]">No general company sources listed.</div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Complete Extracted Fields & Provenance Table */}
-                      <div className="border border-[#DCEAE5] rounded-xl overflow-hidden">
-                        <div className="bg-[#E8F7F3] px-4 py-3 flex items-center justify-between text-xs font-semibold text-[#1D2B27]">
-                          <span>Extracted Fields, Saved Values, Provenance &amp; Supporting Sources</span>
-                          {reviewedRecord?.adminCorrections?.lockedByAdmin && (
-                            <span className="inline-flex items-center gap-1 text-[#1B7A6D]">
-                              <Lock className="w-3.5 h-3.5" />
-                              <span>Admin Corrections Locked</span>
-                            </span>
-                          )}
-                        </div>
-                        <div className="divide-y divide-[#EDF4F1] text-xs">
-                          {[
-                            {
-                              key: 'academicYears',
-                              label: 'Academic Years',
-                              saved: reviewedOpportunity.eligibility?.allowedAcademicYears?.join(', '),
-                              ai: Array.isArray(reviewedEligAi.academicYears)
-                                ? reviewedEligAi.academicYears.join(', ')
-                                : null,
-                            },
-                            {
-                              key: 'degrees',
-                              label: 'Eligible Degrees',
-                              saved: reviewedOpportunity.eligibility?.allowedDegrees?.join(', '),
-                              ai: Array.isArray(reviewedEligAi.degrees)
-                                ? reviewedEligAi.degrees.join(', ')
-                                : null,
-                            },
-                            {
-                              key: 'branches',
-                              label: 'Eligible Branches',
-                              saved: reviewedOpportunity.eligibility?.allowedBranches?.join(', '),
-                              ai: Array.isArray(reviewedEligAi.branches)
-                                ? reviewedEligAi.branches.join(', ')
-                                : null,
-                            },
-                            {
-                              key: 'graduationYears',
-                              label: 'Graduation Years',
-                              saved: reviewedOpportunity.eligibility?.allowedGraduationYears?.join(', '),
-                              ai: Array.isArray(reviewedEligAi.graduationYears)
-                                ? reviewedEligAi.graduationYears.join(', ')
-                                : null,
-                            },
-                            {
-                              key: 'minCgpa',
-                              label: 'Minimum CGPA',
-                              saved:
-                                reviewedOpportunity.eligibility?.minCgpa !== null &&
-                                reviewedOpportunity.eligibility?.minCgpa !== undefined
-                                  ? `${reviewedOpportunity.eligibility.minCgpa} / ${
-                                      reviewedOpportunity.eligibility.cgpaScale || '10.0'
-                                    }`
-                                  : '',
-                              ai:
-                                reviewedEligAi.minCgpa !== null && reviewedEligAi.minCgpa !== undefined
-                                  ? String(reviewedEligAi.minCgpa)
-                                  : null,
-                            },
-                            {
-                              key: 'requiredSkills',
-                              label: 'Required Skills',
-                              saved: (reviewedOpportunity.requiredSkills || []).map((s) => s.name).join(', '),
-                              ai: Array.isArray(reviewedRawAi.requiredSkills)
-                                ? reviewedRawAi.requiredSkills.join(', ')
-                                : null,
-                            },
-                            {
-                              key: 'compensationText',
-                              label: 'Compensation',
-                              saved: reviewedOpportunity.compensationText || '',
-                              ai: reviewedRawAi.compensationText || null,
-                            },
-                            {
-                              key: 'durationText',
-                              label: 'Duration',
-                              saved: reviewedOpportunity.durationText || '',
-                              ai: reviewedRawAi.durationText || null,
-                            },
-                            {
-                              key: 'applicationDeadline',
-                              label: 'Application Deadline',
-                              saved: reviewedOpportunity.applicationDeadline
-                                ? formatDate(reviewedOpportunity.applicationDeadline)
-                                : '',
-                              ai: reviewedRawAi.applicationDeadline || null,
-                            },
-                          ].map((row) => {
-                            const provCode =
-                              reviewedOpportunity.provenance?.fields?.[row.key] ||
-                              (row.saved ? 'USER_PROVIDED_UNCONFIRMED' : 'UNAVAILABLE');
-                            return (
-                              <div key={row.key} className="p-3.5 space-y-1">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <span className="font-semibold text-[#1D2B27]">{row.label}</span>
-                                  <span className="text-[11px] font-medium text-[#1B7A6D]">
-                                    {PROVENANCE_LABELS[provCode] || provCode}
-                                  </span>
-                                </div>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[#53645F]">
-                                  <div>
-                                    <span className="text-[#1D2B27] font-medium">Saved: </span>
-                                    {row.saved || 'Unavailable'}
-                                  </div>
-                                  <div>
-                                    <span className="text-[#1D2B27] font-medium">AI Finding: </span>
-                                    {row.ai || 'Unavailable in current sources'}
-                                  </div>
-                                </div>
-                                {renderFieldEvidenceUrls(row.key)}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Missing / Unavailable Fields & AI Source Notes */}
-                      <div className="bg-[#F7FAF9] border border-[#DCEAE5] rounded-xl p-4 space-y-2 text-xs">
-                        <div className="font-semibold text-[#1D2B27]">
-                          Unavailable / Missing Fields &amp; Research Notes
-                        </div>
-                        <div className="text-[#53645F]">
-                          <strong className="text-[#1D2B27]">Unavailable Fields: </strong>
-                          {reviewedMissing.length > 0 ? reviewedMissing.join(', ') : 'None flagged'}
-                        </div>
-                        {reviewedRawAi.sourceNotes && (
-                          <div className="text-[#53645F]">
-                            <strong className="text-[#1D2B27]">AI Source Assessment: </strong>
-                            {reviewedRawAi.sourceNotes}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Historical Selection Analytics Inspection */}
-                      <div className="bg-[#F7FAF9] border border-[#DCEAE5] rounded-xl p-4 space-y-2 text-xs">
-                        <div className="font-semibold text-[#1D2B27]">
-                          Historical Selection Analytics &amp; Supporting Sources
-                        </div>
-                        {reviewedAnalytics ? (
-                          <div className="space-y-1 text-[#53645F]">
-                            <div>
-                              <strong className="text-[#1D2B27]">Reporting Period:</strong>{' '}
-                              {reviewedAnalytics.reportingPeriod} ·{' '}
-                              <strong className="text-[#1D2B27]">Sample Size:</strong>{' '}
-                              {reviewedAnalytics.sampleSize ?? 'Not disclosed'} ·{' '}
-                              <strong className="text-[#1D2B27]">Origin:</strong>{' '}
-                              {reviewedAnalytics.isSampleData ? 'Sample Data (Illustrative)' : 'Documented Source'}
-                            </div>
-                            <div>{reviewedAnalytics.sourceCoverageNote}</div>
-                            <div>{reviewedAnalytics.dataLimitationsNote}</div>
-                          </div>
-                        ) : (
-                          <div className="text-[#53645F]">
-                            {reviewedRawAi.selectionStatisticsNote ||
-                              'Historical aggregate selection analytics are unavailable in current sources.'}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Right Column: Editable Correction Form */}
-                    <div className="xl:col-span-5 bg-[#F7FAF9] border border-[#DCEAE5] rounded-xl p-4 space-y-3 text-xs">
-                      <div className="font-display text-sm font-semibold text-[#1D2B27]">
-                        Review &amp; Correct Opportunity Details
-                      </div>
-                      <p className="text-[11px] text-[#53645F] leading-relaxed">
-                        Leave unavailable fields blank so they are never shown as documented criteria. Saving locks modified fields against overwrite by future AI research runs.
-                      </p>
-
-                      <div>
-                        <label className="block font-medium text-[#1D2B27] mb-1">Role Title</label>
-                        <input
-                          type="text"
-                          value={editForm.title}
-                          onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
-                          className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block font-medium text-[#1D2B27] mb-1">Location</label>
-                          <input
-                            type="text"
-                            value={editForm.location}
-                            onChange={(e) => setEditForm({ ...editForm, location: e.target.value })}
-                            className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                          />
-                        </div>
-                        <div>
-                          <label className="block font-medium text-[#1D2B27] mb-1">Country</label>
-                          <input
-                            type="text"
-                            value={editForm.country}
-                            onChange={(e) => setEditForm({ ...editForm, country: e.target.value })}
-                            className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block font-medium text-[#1D2B27] mb-1">
-                          Official Opportunity Source URL
-                        </label>
-                        <input
-                          type="url"
-                          value={editForm.officialSourceUrl}
-                          onChange={(e) =>
-                            setEditForm({ ...editForm, officialSourceUrl: e.target.value })
-                          }
-                          className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block font-medium text-[#1D2B27] mb-1">Compensation</label>
-                          <input
-                            type="text"
-                            placeholder="Unavailable if undisclosed"
-                            value={editForm.compensationText}
-                            onChange={(e) =>
-                              setEditForm({ ...editForm, compensationText: e.target.value })
-                            }
-                            className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                          />
-                        </div>
-                        <div>
-                          <label className="block font-medium text-[#1D2B27] mb-1">Duration</label>
-                          <input
-                            type="text"
-                            placeholder="e.g. 10–12 weeks"
-                            value={editForm.durationText}
-                            onChange={(e) => setEditForm({ ...editForm, durationText: e.target.value })}
-                            className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block font-medium text-[#1D2B27] mb-1">
-                            Application Deadline (Preserved)
-                          </label>
-                          <input
-                            type="date"
-                            value={editForm.applicationDeadline}
-                            onChange={(e) =>
-                              setEditForm({ ...editForm, applicationDeadline: e.target.value })
-                            }
-                            className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                          />
-                        </div>
-                        <div>
-                          <label className="block font-medium text-[#1D2B27] mb-1">
-                            Min CGPA (Optional)
-                          </label>
-                          <input
-                            type="number"
-                            step="0.1"
-                            placeholder="Blank = unavailable"
-                            value={editForm.minCgpa}
-                            onChange={(e) => setEditForm({ ...editForm, minCgpa: e.target.value })}
-                            className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block font-medium text-[#1D2B27] mb-1">
-                          Allowed Academic Years (comma-separated)
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="Leave blank if unavailable"
-                          value={editForm.allowedAcademicYears}
-                          onChange={(e) =>
-                            setEditForm({ ...editForm, allowedAcademicYears: e.target.value })
-                          }
-                          className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block font-medium text-[#1D2B27] mb-1">
-                          Eligible Degrees (comma-separated)
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="Leave blank if unavailable"
-                          value={editForm.allowedDegrees}
-                          onChange={(e) =>
-                            setEditForm({ ...editForm, allowedDegrees: e.target.value })
-                          }
-                          className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block font-medium text-[#1D2B27] mb-1">
-                          Eligible Branches (comma-separated)
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="Leave blank if unavailable"
-                          value={editForm.allowedBranches}
-                          onChange={(e) =>
-                            setEditForm({ ...editForm, allowedBranches: e.target.value })
-                          }
-                          className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block font-medium text-[#1D2B27] mb-1">
-                          Graduation Years (comma-separated)
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="Leave blank if unavailable"
-                          value={editForm.allowedGraduationYears}
-                          onChange={(e) =>
-                            setEditForm({ ...editForm, allowedGraduationYears: e.target.value })
-                          }
-                          className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block font-medium text-[#1D2B27] mb-1">
-                          Required Skills (comma-separated)
-                        </label>
-                        <input
-                          type="text"
-                          value={editForm.requiredSkillNames}
-                          onChange={(e) =>
-                            setEditForm({ ...editForm, requiredSkillNames: e.target.value })
-                          }
-                          className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block font-medium text-[#1D2B27] mb-1">
-                          Additional Eligibility Notes
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Enrolled in full-time degree program"
-                          value={editForm.additionalNotes}
-                          onChange={(e) =>
-                            setEditForm({ ...editForm, additionalNotes: e.target.value })
-                          }
-                          className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block font-medium text-[#1D2B27] mb-1">
-                          Administrator Review Notes (Internal Audit Log)
-                        </label>
-                        <textarea
-                          rows={2}
-                          placeholder="Document correction rationale or source gaps..."
-                          value={editForm.adminNotes}
-                          onChange={(e) => setEditForm({ ...editForm, adminNotes: e.target.value })}
-                          className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
-                        />
-                      </div>
-
-                      <div className="flex flex-col sm:flex-row gap-2 pt-2">
-                        <button
-                          type="button"
-                          disabled={savingReview}
-                          onClick={() => handleSaveOpportunityReview(false)}
-                          className="flex-1 py-2.5 px-3 font-medium text-[#1D2B27] bg-white border border-[#DCEAE5] hover:border-[#35B6A4] rounded-lg cursor-pointer"
-                        >
-                          {savingReview ? 'Saving...' : 'Save & Lock Corrections'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={savingReview}
-                          onClick={() => handleSaveOpportunityReview(true)}
-                          className="flex-1 py-2.5 px-3 font-medium text-white bg-[#35B6A4] hover:bg-[#2A9C8C] rounded-lg cursor-pointer"
-                        >
-                          {savingReview ? 'Publishing...' : 'Approve & Publish'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-              )}
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 <form
@@ -1270,7 +763,7 @@ export default function AdminPortalPage() {
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#1D2B27] bg-white border border-[#DCEAE5] hover:border-[#35B6A4] rounded-lg cursor-pointer"
                           >
                             <FileSearch className="w-3.5 h-3.5 text-[#1B7A6D]" />
-                            <span>Review &amp; Edit</span>
+                            <span>Review &amp; Publish</span>
                           </button>
                           <button
                             type="button"
@@ -1463,7 +956,7 @@ export default function AdminPortalPage() {
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#1D2B27] bg-[#E8F7F3] rounded-lg cursor-pointer"
                               >
                                 <FileSearch className="w-3.5 h-3.5 text-[#1B7A6D]" />
-                                <span>Review Opportunity</span>
+                                <span>Review &amp; Publish</span>
                               </button>
                             )}
                             <select
@@ -1746,6 +1239,580 @@ export default function AdminPortalPage() {
             </div>
           )}
         </>
+      )}
+
+      {/* Responsive Pre-Publication Research Review & Publish Popup Drawer */}
+      {reviewedOpportunity && editForm && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-[#1D2B27]/40 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-review-drawer-title"
+          onClick={closeOpportunityReview}
+        >
+          <div
+            className="w-full max-w-5xl bg-white h-full overflow-y-auto shadow-2xl border-l border-[#DCEAE5] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Sticky Drawer Header */}
+            <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-sm border-b border-[#DCEAE5] px-5 sm:px-7 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-[#1B7A6D]">
+                  Review &amp; Publish · {reviewedOpportunity.company?.name} · Status: {reviewedOpportunity.status}
+                </div>
+                <h3
+                  id="admin-review-drawer-title"
+                  className="font-display text-lg sm:text-xl font-bold text-[#1D2B27] mt-0.5 truncate"
+                >
+                  {reviewedOpportunity.title}
+                </h3>
+                <div className="text-xs text-[#53645F] mt-0.5">
+                  Data Origin: {reviewedOpportunity.provenance?.label || 'User-Provided'}
+                  {reviewedRecord
+                    ? ` · Provider: ${reviewedRecord.providerName} · Retrieved ${formatDate(reviewedRecord.retrievedAt)} · Audit Status: ${reviewedRecord.status}`
+                    : ' · No AI research record run yet for this opportunity'}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={runningResearchKey === reviewedOpportunity.id}
+                  onClick={() =>
+                    handleRunResearch(reviewedOpportunity.companyId, reviewedOpportunity.id, true)
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#1B7A6D] bg-[#E8F7F3] hover:bg-[#A9E5DA]/50 rounded-lg cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      runningResearchKey === reviewedOpportunity.id ? 'animate-spin' : ''
+                    }`}
+                  />
+                  <span>
+                    {reviewedRecord ? 'Re-run Azure AI Research' : 'Run Azure AI Research'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={closeOpportunityReview}
+                  aria-label="Close Review Drawer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#53645F] bg-[#F7FAF9] border border-[#DCEAE5] rounded-lg hover:text-[#1D2B27] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Close</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable Drawer Body */}
+            <div className="p-5 sm:p-7 space-y-6">
+              {(reviewedInconsistencies.length > 0 ||
+                !reviewedOpportunity.provenance?.hasSpecificOpportunityUrl) && (
+                <div className="bg-[#FEF3F2] border border-[#FECDCA] rounded-xl p-4 space-y-2 text-xs text-[#912018]">
+                  <div className="flex items-center gap-2 font-semibold">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>Attention Required Before Publication</span>
+                  </div>
+                  {!reviewedOpportunity.provenance?.hasSpecificOpportunityUrl && (
+                    <div>
+                      The linked official URL matches the company&apos;s general website or careers portal rather than a specific vacancy URL. General careers pages cannot confirm opportunity-specific eligibility or deadlines.
+                    </div>
+                  )}
+                  {reviewedInconsistencies.map((inc, idx) => (
+                    <div key={idx}>
+                      • <strong>{inc.label}:</strong> {inc.message}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+                {/* Left Column: Complete Research Findings, Sources, Provenance, Analytics */}
+                <div className="xl:col-span-7 space-y-5">
+                  <div className="bg-[#F7FAF9] border border-[#DCEAE5] rounded-xl p-4 space-y-3 text-xs">
+                    <div className="font-semibold text-[#1D2B27]">
+                      Source Classification (Specific Vacancy vs. General Careers Page)
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="font-medium text-[#1B7A6D]">
+                        Specific Official Opportunity Sources ({reviewedSourceClass?.specificSources?.length || 0})
+                      </div>
+                      {reviewedSourceClass?.specificSources?.length > 0 ? (
+                        <ul className="space-y-1">
+                          {reviewedSourceClass.specificSources.map((src, i) => (
+                            <li key={i}>
+                              <span className="text-[#1D2B27] font-medium">{src.title}: </span>
+                              <a
+                                href={src.sourceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[#1B7A6D] hover:underline break-all"
+                              >
+                                {src.sourceUrl}
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div className="text-[#53645F]">
+                          None linked yet — no specific official vacancy page URL has been supplied for this role.
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5 pt-2 border-t border-[#DCEAE5]">
+                      <div className="font-medium text-[#53645F]">
+                        General Company Careers &amp; Reference Sources ({reviewedSourceClass?.generalSources?.length || 0})
+                      </div>
+                      {reviewedSourceClass?.generalSources?.length > 0 ? (
+                        <ul className="space-y-1">
+                          {reviewedSourceClass.generalSources.map((src, i) => (
+                            <li key={i}>
+                              <span className="text-[#1D2B27]">{src.title}: </span>
+                              <a
+                                href={src.sourceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[#1B7A6D] hover:underline break-all"
+                              >
+                                {src.sourceUrl}
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div className="text-[#53645F]">No general company sources listed.</div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="border border-[#DCEAE5] rounded-xl overflow-hidden">
+                    <div className="bg-[#E8F7F3] px-4 py-3 flex items-center justify-between text-xs font-semibold text-[#1D2B27]">
+                      <span>Extracted Fields, Saved Values, Provenance &amp; Supporting Sources</span>
+                      {reviewedRecord?.adminCorrections?.lockedByAdmin && (
+                        <span className="inline-flex items-center gap-1 text-[#1B7A6D]">
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Admin Corrections Locked</span>
+                        </span>
+                      )}
+                    </div>
+                    <div className="divide-y divide-[#EDF4F1] text-xs">
+                      {[
+                        {
+                          key: 'academicYears',
+                          label: 'Academic Years',
+                          saved: reviewedOpportunity.eligibility?.allowedAcademicYears?.join(', '),
+                          ai: Array.isArray(reviewedEligAi.academicYears)
+                            ? reviewedEligAi.academicYears.join(', ')
+                            : null,
+                        },
+                        {
+                          key: 'degrees',
+                          label: 'Eligible Degrees',
+                          saved: reviewedOpportunity.eligibility?.allowedDegrees?.join(', '),
+                          ai: Array.isArray(reviewedEligAi.degrees)
+                            ? reviewedEligAi.degrees.join(', ')
+                            : null,
+                        },
+                        {
+                          key: 'branches',
+                          label: 'Eligible Branches',
+                          saved: reviewedOpportunity.eligibility?.allowedBranches?.join(', '),
+                          ai: Array.isArray(reviewedEligAi.branches)
+                            ? reviewedEligAi.branches.join(', ')
+                            : null,
+                        },
+                        {
+                          key: 'graduationYears',
+                          label: 'Graduation Years',
+                          saved: reviewedOpportunity.eligibility?.allowedGraduationYears?.join(', '),
+                          ai: Array.isArray(reviewedEligAi.graduationYears)
+                            ? reviewedEligAi.graduationYears.join(', ')
+                            : null,
+                        },
+                        {
+                          key: 'minCgpa',
+                          label: 'Minimum CGPA',
+                          saved:
+                            reviewedOpportunity.eligibility?.minCgpa !== null &&
+                            reviewedOpportunity.eligibility?.minCgpa !== undefined
+                              ? `${reviewedOpportunity.eligibility.minCgpa} / ${
+                                  reviewedOpportunity.eligibility.cgpaScale || '10.0'
+                                }`
+                              : '',
+                          ai:
+                            reviewedEligAi.minCgpa !== null && reviewedEligAi.minCgpa !== undefined
+                              ? String(reviewedEligAi.minCgpa)
+                              : null,
+                        },
+                        {
+                          key: 'requiredSkills',
+                          label: 'Required Skills',
+                          saved: (reviewedOpportunity.requiredSkills || []).map((s) => s.name).join(', '),
+                          ai: Array.isArray(reviewedRawAi.requiredSkills)
+                            ? reviewedRawAi.requiredSkills.join(', ')
+                            : null,
+                        },
+                        {
+                          key: 'compensationText',
+                          label: 'Compensation',
+                          saved: reviewedOpportunity.compensationText || '',
+                          ai: reviewedRawAi.compensationText || null,
+                        },
+                        {
+                          key: 'durationText',
+                          label: 'Duration',
+                          saved: reviewedOpportunity.durationText || '',
+                          ai: reviewedRawAi.durationText || null,
+                        },
+                        {
+                          key: 'applicationDeadline',
+                          label: 'Application Deadline',
+                          saved: reviewedOpportunity.applicationDeadline
+                            ? formatDate(reviewedOpportunity.applicationDeadline, { utcDateOnly: true })
+                            : '',
+                          ai: reviewedRawAi.applicationDeadline || null,
+                        },
+                      ].map((row) => {
+                        const provCode =
+                          reviewedOpportunity.provenance?.fields?.[row.key] ||
+                          (row.saved ? 'USER_PROVIDED_UNCONFIRMED' : 'UNAVAILABLE');
+                        return (
+                          <div key={row.key} className="p-3.5 space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-[#1D2B27]">{row.label}</span>
+                              <span className="text-[11px] font-medium text-[#1B7A6D]">
+                                {PROVENANCE_LABELS[provCode] || provCode}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[#53645F]">
+                              <div>
+                                <span className="text-[#1D2B27] font-medium">Saved: </span>
+                                {row.saved || 'Unavailable'}
+                              </div>
+                              <div>
+                                <span className="text-[#1D2B27] font-medium">AI Finding: </span>
+                                {row.ai || 'Unavailable in current sources'}
+                              </div>
+                            </div>
+                            {renderFieldEvidenceUrls(row.key)}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="bg-[#F7FAF9] border border-[#DCEAE5] rounded-xl p-4 space-y-2 text-xs">
+                    <div className="font-semibold text-[#1D2B27]">
+                      Unavailable / Missing Fields &amp; Research Notes
+                    </div>
+                    <div className="text-[#53645F]">
+                      <strong className="text-[#1D2B27]">Unavailable Fields: </strong>
+                      {reviewedMissing.length > 0 ? reviewedMissing.join(', ') : 'None flagged'}
+                    </div>
+                    {reviewedRawAi.sourceNotes && (
+                      <div className="text-[#53645F]">
+                        <strong className="text-[#1D2B27]">AI Source Assessment: </strong>
+                        {reviewedRawAi.sourceNotes}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="bg-[#F7FAF9] border border-[#DCEAE5] rounded-xl p-4 space-y-2 text-xs">
+                    <div className="font-semibold text-[#1D2B27]">
+                      Historical Selection Analytics &amp; Supporting Sources
+                    </div>
+                    {reviewedAnalytics ? (
+                      <div className="space-y-1 text-[#53645F]">
+                        <div>
+                          <strong className="text-[#1D2B27]">Reporting Period:</strong>{' '}
+                          {reviewedAnalytics.reportingPeriod} ·{' '}
+                          <strong className="text-[#1D2B27]">Sample Size:</strong>{' '}
+                          {reviewedAnalytics.sampleSize ?? 'Not disclosed'} ·{' '}
+                          <strong className="text-[#1D2B27]">Origin:</strong>{' '}
+                          {reviewedAnalytics.isSampleData ? 'Sample Data (Illustrative)' : 'Documented Source'}
+                        </div>
+                        <div>{reviewedAnalytics.sourceCoverageNote}</div>
+                        <div>{reviewedAnalytics.dataLimitationsNote}</div>
+                      </div>
+                    ) : (
+                      <div className="text-[#53645F]">
+                        {reviewedRawAi.selectionStatisticsNote ||
+                          'Historical aggregate selection analytics are unavailable in current sources.'}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Right Column: Editable Correction Form */}
+                <div className="xl:col-span-5 bg-[#F7FAF9] border border-[#DCEAE5] rounded-xl p-4 space-y-3 text-xs">
+                  <div className="font-display text-sm font-semibold text-[#1D2B27]">
+                    Review &amp; Correct Opportunity Details
+                  </div>
+                  <p className="text-[11px] text-[#53645F] leading-relaxed">
+                    Leave unavailable fields blank so they are never shown as documented criteria. Saving locks modified fields against overwrite by future AI research runs.
+                  </p>
+
+                  <div>
+                    <label className="block font-medium text-[#1D2B27] mb-1">Role Title</label>
+                    <input
+                      type="text"
+                      value={editForm.title}
+                      onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-medium text-[#1D2B27] mb-1">Location</label>
+                      <input
+                        type="text"
+                        value={editForm.location}
+                        onChange={(e) => setEditForm({ ...editForm, location: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-[#1D2B27] mb-1">Country</label>
+                      <input
+                        type="text"
+                        value={editForm.country}
+                        onChange={(e) => setEditForm({ ...editForm, country: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-[#1D2B27] mb-1">
+                      Official Opportunity Source URL
+                    </label>
+                    <input
+                      type="url"
+                      value={editForm.officialSourceUrl}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, officialSourceUrl: e.target.value })
+                      }
+                      className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-medium text-[#1D2B27] mb-1">Compensation</label>
+                      <input
+                        type="text"
+                        placeholder="Unavailable if undisclosed"
+                        value={editForm.compensationText}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, compensationText: e.target.value })
+                        }
+                        className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-[#1D2B27] mb-1">Duration</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 10–12 weeks"
+                        value={editForm.durationText}
+                        onChange={(e) => setEditForm({ ...editForm, durationText: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-medium text-[#1D2B27] mb-1">
+                        Application Deadline (Preserved)
+                      </label>
+                      <input
+                        type="date"
+                        value={editForm.applicationDeadline}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, applicationDeadline: e.target.value })
+                        }
+                        className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-[#1D2B27] mb-1">
+                        Min CGPA (Optional)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        placeholder="Blank = unavailable"
+                        value={editForm.minCgpa}
+                        onChange={(e) => setEditForm({ ...editForm, minCgpa: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-[#1D2B27] mb-1">
+                      Allowed Academic Years (comma-separated)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Leave blank if unavailable"
+                      value={editForm.allowedAcademicYears}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, allowedAcademicYears: e.target.value })
+                      }
+                      className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-[#1D2B27] mb-1">
+                      Eligible Degrees (comma-separated)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Leave blank if unavailable"
+                      value={editForm.allowedDegrees}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, allowedDegrees: e.target.value })
+                      }
+                      className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-[#1D2B27] mb-1">
+                      Eligible Branches (comma-separated)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Leave blank if unavailable"
+                      value={editForm.allowedBranches}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, allowedBranches: e.target.value })
+                      }
+                      className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-[#1D2B27] mb-1">
+                      Graduation Years (comma-separated)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Leave blank if unavailable"
+                      value={editForm.allowedGraduationYears}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, allowedGraduationYears: e.target.value })
+                      }
+                      className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-[#1D2B27] mb-1">
+                      Required Skills (comma-separated)
+                    </label>
+                    <input
+                      type="text"
+                      value={editForm.requiredSkillNames}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, requiredSkillNames: e.target.value })
+                      }
+                      className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-[#1D2B27] mb-1">
+                      Additional Eligibility Notes
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Enrolled in full-time degree program"
+                      value={editForm.additionalNotes}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, additionalNotes: e.target.value })
+                      }
+                      className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-medium text-[#1D2B27] mb-1">
+                        Opportunity Status
+                      </label>
+                      <select
+                        value={editForm.status}
+                        onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                      >
+                        <option value="DRAFT">Draft</option>
+                        <option value="PUBLISHED">Published</option>
+                        <option value="ARCHIVED">Archived</option>
+                      </select>
+                    </div>
+                    {reviewedRecord && (
+                      <div>
+                        <label className="block font-medium text-[#1D2B27] mb-1">
+                          Research Audit Status
+                        </label>
+                        <select
+                          value={editForm.researchStatus}
+                          onChange={(e) =>
+                            setEditForm({ ...editForm, researchStatus: e.target.value })
+                          }
+                          className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                        >
+                          <option value="NEEDS_CORRECTION">Needs Correction</option>
+                          <option value="PENDING">Pending Review</option>
+                          <option value="CACHED">Cached</option>
+                          <option value="PUBLISHED">Published</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-[#1D2B27] mb-1">
+                      Administrator Review Notes (Internal Audit Log)
+                    </label>
+                    <textarea
+                      rows={2}
+                      placeholder="Document correction rationale or source gaps..."
+                      value={editForm.adminNotes}
+                      onChange={(e) => setEditForm({ ...editForm, adminNotes: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-[#DCEAE5] rounded-lg"
+                    />
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2 pt-2">
+                    <button
+                      type="button"
+                      disabled={savingReview}
+                      onClick={() => handleSaveOpportunityReview(false)}
+                      className="flex-1 py-2.5 px-3 font-medium text-[#1D2B27] bg-white border border-[#DCEAE5] hover:border-[#35B6A4] rounded-lg cursor-pointer"
+                    >
+                      {savingReview ? 'Saving...' : 'Save & Lock Corrections'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingReview}
+                      onClick={() => handleSaveOpportunityReview(true)}
+                      className="flex-1 py-2.5 px-3 font-medium text-white bg-[#35B6A4] hover:bg-[#2A9C8C] rounded-lg cursor-pointer"
+                    >
+                      {savingReview ? 'Publishing...' : 'Approve & Publish'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

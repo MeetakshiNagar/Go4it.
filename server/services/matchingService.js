@@ -74,7 +74,8 @@ export function evaluateOpportunityAlignment(profile, opportunity) {
   // 3. Degree & Branch check
   const allowedDegrees = eligibility.allowedDegrees || [];
   const allowedBranches = eligibility.allowedBranches || [];
-  let degreeBranchStatus = 'ALIGNED';
+  let degreeBranchStatus =
+    allowedDegrees.length === 0 && allowedBranches.length === 0 ? 'UNSPECIFIED' : 'ALIGNED';
   const degreeIssues = [];
   if (allowedDegrees.length > 0) {
     if (!profile?.degree) {
@@ -95,17 +96,19 @@ export function evaluateOpportunityAlignment(profile, opportunity) {
     }
   }
   const degreeBranchNote =
-    degreeIssues.length > 0
+    degreeBranchStatus === 'UNSPECIFIED'
+      ? 'No specific degree or branch restriction is established for this opportunity.'
+      : degreeIssues.length > 0
       ? degreeIssues.join(' ')
-      : 'Your degree and branch align with the official eligibility criteria.';
+      : 'Your degree and branch align with the listed eligibility criteria.';
 
   // 4. CGPA check
   let cgpaStatus = 'UNSPECIFIED';
-  let cgpaNote = 'Minimum CGPA is not publicly specified for this opportunity.';
+  let cgpaNote = 'Minimum CGPA is not specified for this opportunity.';
   if (eligibility.minCgpa !== null && eligibility.minCgpa !== undefined) {
     if (profile?.cgpa === null || profile?.cgpa === undefined || profile?.cgpa === '') {
       cgpaStatus = 'MISSING_USER_DATA';
-      cgpaNote = `Official requirement lists minimum ${eligibility.minCgpa} / ${eligibility.cgpaScale || '10.0'}. Enter your CGPA to verify.`;
+      cgpaNote = `Listed requirement specifies minimum ${eligibility.minCgpa} / ${eligibility.cgpaScale || '10.0'}. Enter your CGPA to check.`;
     } else {
       const userNorm = normalizeCgpaToTenScale(profile.cgpa, profile.gradingScale || '10.0');
       const reqNorm = normalizeCgpaToTenScale(eligibility.minCgpa, eligibility.cgpaScale || '10.0');
@@ -124,10 +127,11 @@ export function evaluateOpportunityAlignment(profile, opportunity) {
   const missingRequiredSkills = requiredSkills.filter((s) => !userSkillNames.has(normalizeString(s)));
   const matchedPreferredSkills = preferredSkills.filter((s) => userSkillNames.has(normalizeString(s)));
 
-  let skillsStatus = 'ALIGNED';
+  let skillsStatus = 'UNSPECIFIED';
   let skillsNote = '';
   if (requiredSkills.length === 0) {
-    skillsNote = 'No specific mandatory skills listed in public eligibility.';
+    skillsStatus = 'UNSPECIFIED';
+    skillsNote = 'No established required technical skills are listed for this opportunity.';
   } else if (missingRequiredSkills.length === 0) {
     skillsStatus = 'ALIGNED';
     skillsNote = `All ${requiredSkills.length} listed required skills are present in your profile.`;
@@ -136,7 +140,7 @@ export function evaluateOpportunityAlignment(profile, opportunity) {
     skillsNote = `You cover ${matchedRequiredSkills.length} of ${requiredSkills.length} required skills; missing: ${missingRequiredSkills.join(', ')}.`;
   } else {
     skillsStatus = 'MISMATCH';
-    skillsNote = `Missing key required skills: ${missingRequiredSkills.join(', ')}.`;
+    skillsNote = `Missing established required skills: ${missingRequiredSkills.join(', ')}.`;
   }
 
   // 6. Location & Work Mode preferences
@@ -163,6 +167,7 @@ export function evaluateOpportunityAlignment(profile, opportunity) {
       : 'Location and work mode fit your stated preferences (or no conflicting preference set).';
 
   // Determine binary outcome strictly: "Strong Match" or "Not a Strong Match"
+  // Unknown / unspecified opportunity requirements (UNSPECIFIED) are NEVER treated as mismatches.
   const hasHardEligibilityFailure =
     academicYearStatus === 'MISMATCH' ||
     graduationYearStatus === 'MISMATCH' ||
@@ -179,19 +184,30 @@ export function evaluateOpportunityAlignment(profile, opportunity) {
   const isStrongMatch = !hasHardEligibilityFailure && !hasMissingCriticalEligibility && !hasSkillGap;
   const label = isStrongMatch ? 'Strong Match' : 'Not a Strong Match';
 
+  const hasAnySpecifiedAcademicCriteria =
+    allowedYears.length > 0 ||
+    allowedGradYears.length > 0 ||
+    allowedDegrees.length > 0 ||
+    allowedBranches.length > 0 ||
+    (eligibility.minCgpa !== null && eligibility.minCgpa !== undefined);
+
   const summaryReasons = [];
   if (hasHardEligibilityFailure) {
-    summaryReasons.push('One or more official eligibility criteria (academic year, graduation year, degree/branch, or minimum CGPA) do not currently align.');
+    summaryReasons.push('One or more established eligibility criteria (academic year, graduation year, degree/branch, or minimum CGPA) do not currently align.');
   } else if (hasMissingCriticalEligibility) {
-    summaryReasons.push('Complete your academic year, graduation year, and degree details to verify full eligibility.');
+    summaryReasons.push('No eligibility mismatches detected; add your missing academic year, graduation year, or degree details to confirm alignment.');
+  } else if (hasAnySpecifiedAcademicCriteria) {
+    summaryReasons.push('Your academic profile satisfies the established eligibility criteria.');
   } else {
-    summaryReasons.push('Your academic profile satisfies the documented official eligibility criteria.');
+    summaryReasons.push('No restrictive academic eligibility criteria are currently established for this role.');
   }
 
-  if (missingRequiredSkills.length > 0) {
-    summaryReasons.push(`Build proficiency in missing required skill(s): ${missingRequiredSkills.join(', ')}.`);
-  } else if (requiredSkills.length > 0) {
-    summaryReasons.push('Your technical skill set covers all listed required skills.');
+  if (requiredSkills.length > 0) {
+    if (missingRequiredSkills.length > 0) {
+      summaryReasons.push(`Build proficiency in missing required skill(s): ${missingRequiredSkills.join(', ')}.`);
+    } else {
+      summaryReasons.push('Your technical skill set covers all listed required skills.');
+    }
   }
 
   if (preferenceStatus === 'PREFERENCE_DIFF') {

@@ -1,14 +1,28 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, CheckCheck } from 'lucide-react';
+import { Bell, BellRing, CheckCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { apiRequest, formatDate } from '../services/api.js';
+
+const BROWSER_ALERTS_KEY = 'go4it_browser_alerts';
 
 export default function NotificationsPage() {
   const { user, refreshUnreadCount } = useAuth();
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const browserSupported = typeof window !== 'undefined' && 'Notification' in window;
+  const [permission, setPermission] = useState(() =>
+    browserSupported ? window.Notification.permission : 'unsupported'
+  );
+  const [browserAlertsEnabled, setBrowserAlertsEnabled] = useState(() => {
+    try {
+      return localStorage.getItem(BROWSER_ALERTS_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   const loadNotifications = async () => {
     if (!user) {
@@ -29,6 +43,34 @@ export default function NotificationsPage() {
   useEffect(() => {
     loadNotifications();
   }, [user?.id]);
+
+  const handleToggleBrowserAlerts = async () => {
+    if (!browserSupported) return;
+    if (browserAlertsEnabled && permission === 'granted') {
+      setBrowserAlertsEnabled(false);
+      try {
+        localStorage.setItem(BROWSER_ALERTS_KEY, 'false');
+      } catch {
+        // Ignore storage restrictions
+      }
+      return;
+    }
+
+    let nextPerm = permission;
+    if (nextPerm === 'default') {
+      nextPerm = await window.Notification.requestPermission();
+      setPermission(nextPerm);
+    }
+
+    if (nextPerm === 'granted') {
+      setBrowserAlertsEnabled(true);
+      try {
+        localStorage.setItem(BROWSER_ALERTS_KEY, 'true');
+      } catch {
+        // Ignore storage restrictions
+      }
+    }
+  };
 
   const handleMarkRead = async (id) => {
     try {
@@ -59,7 +101,7 @@ export default function NotificationsPage() {
           Sign in to view notifications
         </h2>
         <p className="text-sm text-[#53645F]">
-          Receive in-app updates when your application statuses change, saved deadlines approach, or new roles are published.
+          Receive in-app updates when your application statuses change, custom deadline reminders trigger, or new roles are published.
         </p>
         <Link
           to="/auth"
@@ -77,10 +119,10 @@ export default function NotificationsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="font-display text-2xl font-bold text-[#1D2B27]">
-            Notifications
+            Notifications &amp; Deadline Reminders
           </h2>
           <p className="text-sm text-[#53645F] mt-1">
-            Database-stored activity updates for application changes, deadlines, and newly added roles.
+            Persistent in-app updates for your custom deadline reminders, application updates, and newly added roles.
           </p>
         </div>
 
@@ -96,6 +138,42 @@ export default function NotificationsPage() {
         )}
       </div>
 
+      {/* Optional Browser Notification Opt-In */}
+      <section className="bg-[#E8F7F3] border border-[#A9E5DA] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1 text-xs">
+          <div className="font-semibold text-[#1D2B27] inline-flex items-center gap-1.5">
+            <BellRing className="w-3.5 h-3.5 text-[#1B7A6D]" />
+            <span>Browser Alerts While App Is Open (Optional)</span>
+          </div>
+          <p className="text-[#53645F] leading-relaxed">
+            Custom deadline reminders are stored persistently and appear here whenever you open Go4it. Optionally allow browser alerts while the app tab is open (browser alerts do not fire when Go4it is closed).
+          </p>
+        </div>
+        {browserSupported ? (
+          permission === 'denied' ? (
+            <span className="text-xs font-medium text-[#53645F] shrink-0">
+              Blocked in browser settings
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={handleToggleBrowserAlerts}
+              className={`px-3.5 py-2 text-xs font-medium rounded-lg shrink-0 cursor-pointer transition-colors ${
+                browserAlertsEnabled && permission === 'granted'
+                  ? 'bg-white border border-[#35B6A4] text-[#1B7A6D]'
+                  : 'bg-[#35B6A4] hover:bg-[#2A9C8C] text-white'
+              }`}
+            >
+              {browserAlertsEnabled && permission === 'granted'
+                ? 'Browser Alerts On'
+                : 'Enable Browser Alerts'}
+            </button>
+          )
+        ) : (
+          <span className="text-xs text-[#53645F] shrink-0">Not supported in this browser</span>
+        )}
+      </section>
+
       {error && (
         <div className="bg-[#FEF3F2] border border-[#FECDCA] rounded-xl p-4 text-xs text-[#B42318]">
           {error}
@@ -109,7 +187,7 @@ export default function NotificationsPage() {
           <Bell className="w-6 h-6 text-[#35B6A4] mx-auto" />
           <div className="text-sm font-semibold text-[#1D2B27]">No notifications yet</div>
           <p className="text-xs text-[#53645F]">
-            Updates appear here when you bookmark deadlines, track applications, or new roles are added.
+            Updates appear here when your deadline reminders trigger, you track applications, or new roles are added.
           </p>
         </div>
       ) : (

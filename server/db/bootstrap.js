@@ -18,16 +18,16 @@ export async function ensureDatabaseReady() {
     let hasSchema = false;
     try {
       const rows = await prisma.$queryRawUnsafe(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name='Opportunity';"
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('Opportunity', 'ApplicationReminder');"
       );
-      hasSchema = Array.isArray(rows) && rows.length > 0;
+      hasSchema = Array.isArray(rows) && rows.length >= 2;
     } catch {
       hasSchema = false;
     }
 
     if (!hasSchema) {
       const prismaBin = path.resolve(process.cwd(), 'node_modules', 'prisma', 'build', 'index.js');
-      console.log('Initializing SQLite database schema...');
+      console.log('Syncing SQLite database schema...');
       execFileSync(process.execPath, [prismaBin, 'db', 'push', '--skip-generate'], {
         cwd: process.cwd(),
         env: { ...process.env, DATABASE_URL: resolvedDatabaseUrl },
