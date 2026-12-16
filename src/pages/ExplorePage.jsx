@@ -10,6 +10,7 @@ export default function ExplorePage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const initialQ = searchParams.get('q') || '';
   const initialSort = ['newest', 'deadline', 'relevance'].includes(searchParams.get('sort'))
     ? searchParams.get('sort')
     : 'newest';
@@ -22,7 +23,7 @@ export default function ExplorePage() {
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
 
   const [filters, setFilters] = useState({
-    q: '',
+    q: initialQ,
     type: '',
     region: '',
     workMode: '',
@@ -32,6 +33,18 @@ export default function ExplorePage() {
     skill: '',
     sort: initialSort,
   });
+
+  useEffect(() => {
+    const paramQ = searchParams.get('q') || '';
+    const paramSort = ['newest', 'deadline', 'relevance'].includes(searchParams.get('sort'))
+      ? searchParams.get('sort')
+      : null;
+    setFilters((prev) => {
+      const nextSort = paramSort || prev.sort;
+      if (prev.q === paramQ && prev.sort === nextSort) return prev;
+      return { ...prev, q: paramQ, sort: nextSort };
+    });
+  }, [searchParams]);
 
   const fetchOpportunities = useCallback(async () => {
     setLoading(true);
