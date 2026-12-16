@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  Bell,
   Bookmark,
+  CheckCircle2,
+  Compass,
   ExternalLink,
   Flag,
   GitCompare,
@@ -11,6 +14,7 @@ import {
 import { useAuth } from '../context/AuthContext.jsx';
 import {
   apiRequest,
+  daysUntil,
   formatAppStatus,
   formatDate,
   formatOpportunityType,
@@ -32,6 +36,7 @@ export default function OpportunityDetailPage() {
   const [appNotes, setAppNotes] = useState('');
   const [appSaving, setAppSaving] = useState(false);
   const [appFeedback, setAppFeedback] = useState('');
+  const [appliedEncouragement, setAppliedEncouragement] = useState(false);
 
   const [showReportForm, setShowReportForm] = useState(false);
   const [reportForm, setReportForm] = useState({ reportType: 'INACCURACY', description: '' });
@@ -42,6 +47,8 @@ export default function OpportunityDetailPage() {
   const loadDetail = async () => {
     setLoading(true);
     setError('');
+    setAppliedEncouragement(false);
+    setAppFeedback('');
     try {
       const data = await apiRequest(`/api/opportunities/${idOrSlug}`);
       setOpportunity(data.opportunity);
@@ -94,6 +101,7 @@ export default function OpportunityDetailPage() {
       openSignInPrompt('track your application status and notes');
       return;
     }
+    const previousStatus = opportunity?.userApplication?.status || null;
     setAppSaving(true);
     setAppFeedback('');
     try {
@@ -105,11 +113,13 @@ export default function OpportunityDetailPage() {
           notes: appNotes,
         },
       });
+      const nextStatus = res.application?.status;
       setOpportunity((prev) => ({
         ...prev,
         userApplication: res.application,
         userReminder: res.application?.reminder ?? prev.userReminder,
       }));
+      setAppliedEncouragement(nextStatus === 'APPLIED' && previousStatus !== 'APPLIED');
       setAppFeedback(`Tracked as ${formatAppStatus(res.application.status)}.`);
       await refreshUnreadCount();
     } catch (err) {
@@ -157,6 +167,12 @@ export default function OpportunityDetailPage() {
   const hasDuration = Boolean(opportunity.durationText);
   const hasDeadline = Boolean(opportunity.applicationDeadline);
   const hasOverviewMetrics = hasCompensation || hasDuration || hasDeadline;
+  const daysLeft = daysUntil(opportunity.applicationDeadline);
+  const showMissedDeadlineGuidance =
+    hasDeadline &&
+    daysLeft !== null &&
+    daysLeft < 0 &&
+    opportunity.userApplication?.status !== 'APPLIED';
 
   const eligibilityItems = [
     eligibility.allowedAcademicYears?.length
@@ -314,6 +330,39 @@ export default function OpportunityDetailPage() {
           </div>
         )}
       </section>
+
+      {showMissedDeadlineGuidance && (
+        <section
+          role="note"
+          className="bg-[#E8F7F3] border border-[#A9E5DA] rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4"
+        >
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium text-[#1D2B27] leading-relaxed">
+              It&apos;s okay if this one slipped by. There will be other, better opportunities. Keep learning, keep growing, and be ready for the next one.
+            </p>
+            <p className="text-xs text-[#53645F] leading-relaxed">
+              You can set reminders for other opportunities so you don&apos;t miss the next one!
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              to="/explore?sort=deadline"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#35B6A4] hover:bg-[#2A9C8C] rounded-lg transition-colors"
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>Explore Other Opportunities</span>
+            </Link>
+            <Link
+              to={user ? '/applications' : '/auth'}
+              state={user ? undefined : { from: '/applications' }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#1B7A6D] bg-white border border-[#A9E5DA] hover:border-[#35B6A4] rounded-lg transition-colors"
+            >
+              <Bell className="w-3.5 h-3.5" />
+              <span>{user ? 'Manage Saved & Reminders' : 'Sign In to Set Reminders'}</span>
+            </Link>
+          </div>
+        </section>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left 2 columns: Role Overview, Eligibility, Stages, Aggregate Analytics */}
@@ -619,6 +668,18 @@ export default function OpportunityDetailPage() {
 
               {appFeedback && (
                 <p className="text-xs text-[#1B7A6D] font-medium">{appFeedback}</p>
+              )}
+
+              {appliedEncouragement && (
+                <div
+                  role="status"
+                  className="bg-[#E8F7F3] border border-[#A9E5DA] rounded-xl p-3.5 flex items-start gap-2.5"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-[#1B7A6D] shrink-0 mt-0.5" />
+                  <p className="text-xs font-medium text-[#1D2B27] leading-relaxed">
+                    Good! We hope for the best. Now relax! You&apos;ve done your part.
+                  </p>
+                </div>
               )}
             </form>
           </section>

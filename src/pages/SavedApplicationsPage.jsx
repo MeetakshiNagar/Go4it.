@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpDown, BookmarkMinus, Calendar, Trash2 } from 'lucide-react';
+import { ArrowUpDown, BookmarkMinus, Calendar, CheckCircle2, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import {
   apiRequest,
@@ -33,6 +33,7 @@ export default function SavedApplicationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [appliedEncouragementAppId, setAppliedEncouragementAppId] = useState(null);
 
   const loadWorkspace = async () => {
     if (!user) {
@@ -129,11 +130,13 @@ export default function SavedApplicationsPage() {
 
   const handleUpdateApplication = async (appId, patch) => {
     setFeedback('');
+    const previousStatus = applications.find((a) => a.id === appId)?.status || null;
     try {
       const res = await apiRequest(`/api/workspace/applications/${appId}`, {
         method: 'PATCH',
         body: patch,
       });
+      const nextStatus = res.application?.status;
       setApplications((prev) =>
         prev.map((a) => (a.id === appId ? res.application : a))
       );
@@ -151,6 +154,11 @@ export default function SavedApplicationsPage() {
             : item
         )
       );
+      if (nextStatus === 'APPLIED' && previousStatus !== 'APPLIED') {
+        setAppliedEncouragementAppId(appId);
+      } else {
+        setAppliedEncouragementAppId((prev) => (prev === appId ? null : prev));
+      }
       setFeedback('Application updated.');
       await refreshUnreadCount();
     } catch (err) {
@@ -163,6 +171,7 @@ export default function SavedApplicationsPage() {
       const removed = applications.find((a) => a.id === appId);
       await apiRequest(`/api/workspace/applications/${appId}`, { method: 'DELETE' });
       setApplications((prev) => prev.filter((a) => a.id !== appId));
+      setAppliedEncouragementAppId((prev) => (prev === appId ? null : prev));
       if (removed) {
         setSaved((prev) =>
           prev.map((item) =>
@@ -319,6 +328,7 @@ export default function SavedApplicationsPage() {
               <ApplicationRow
                 key={app.id}
                 application={app}
+                showAppliedEncouragement={appliedEncouragementAppId === app.id}
                 onSave={handleUpdateApplication}
                 onDelete={handleDeleteApplication}
                 onReminderUpdated={(updatedReminder) =>
@@ -450,7 +460,13 @@ export default function SavedApplicationsPage() {
   );
 }
 
-function ApplicationRow({ application, onSave, onDelete, onReminderUpdated }) {
+function ApplicationRow({
+  application,
+  showAppliedEncouragement,
+  onSave,
+  onDelete,
+  onReminderUpdated,
+}) {
   const [status, setStatus] = useState(application.status);
   const [appliedDate, setAppliedDate] = useState(
     application.appliedDate ? new Date(application.appliedDate).toISOString().slice(0, 10) : ''
@@ -550,6 +566,18 @@ function ApplicationRow({ application, onSave, onDelete, onReminderUpdated }) {
           </button>
         </div>
       </div>
+
+      {showAppliedEncouragement && (
+        <div
+          role="status"
+          className="bg-[#E8F7F3] border border-[#A9E5DA] rounded-xl p-3.5 flex items-start gap-2.5"
+        >
+          <CheckCircle2 className="w-4 h-4 text-[#1B7A6D] shrink-0 mt-0.5" />
+          <p className="text-xs font-medium text-[#1D2B27] leading-relaxed">
+            Good! We hope for the best. Now relax! You&apos;ve done your part.
+          </p>
+        </div>
+      )}
 
       {application.opportunity && (
         <div className="pt-3 border-t border-[#EDF4F1]">

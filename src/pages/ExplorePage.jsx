@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { GitCompare, RotateCcw, Search } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { apiRequest } from '../services/api.js';
@@ -9,6 +9,10 @@ import SignInPromptModal from '../components/SignInPromptModal.jsx';
 export default function ExplorePage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialSort = ['newest', 'deadline', 'relevance'].includes(searchParams.get('sort'))
+    ? searchParams.get('sort')
+    : 'newest';
 
   const [opportunities, setOpportunities] = useState([]);
   const [availableSkills, setAvailableSkills] = useState([]);
@@ -26,7 +30,7 @@ export default function ExplorePage() {
     degree: '',
     graduationYear: '',
     skill: '',
-    sort: 'newest',
+    sort: initialSort,
   });
 
   const fetchOpportunities = useCallback(async () => {
